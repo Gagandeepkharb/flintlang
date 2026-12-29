@@ -1,8 +1,10 @@
 """Differential fuzzer: random programs in Flint's typed subset, run under `flint run` and python3.
 
 Each program is a list of top-level statements over typed variables (ints, floats, numbers that are
-sometimes one and sometimes the other, bools, strs, lists, dicts, sets, tuples), using arithmetic,
-string methods and formatting, slicing, comprehensions, sorting and the builtins Flint compiles. Both
+sometimes one and sometimes the other, bools, strs, lists, dicts, sets, tuples, instances of a small
+plain class and of a dataclass), using arithmetic, string methods and formatting, slicing,
+comprehensions, sorting, attribute updates through aliases, try/except around operations that may
+raise, and the builtins Flint compiles. Both
 runs must give the same stdout, the same exit code and the same last line on stderr. A program that
 differs is minimized (statements removed while it still differs) and saved under found/.
 
@@ -45,6 +47,12 @@ class Gen:
         self.vars = {}     # name -> type
         self.n = 0
         self.depth = 0
+        # this program's classes: P (plain, maybe __repr__ / __lt__) and D (a dataclass, maybe __lt__)
+        self.classes = rnd.random() < 0.5
+        self.p_repr = rnd.random() < 0.6
+        self.p_lt = rnd.random() < 0.5
+        self.d_lt = rnd.random() < 0.4
+        self.excs = rnd.random() < 0.5
 
     # ----- helpers
 
@@ -108,6 +116,14 @@ class Gen:
                 lambda: f"-{a()}",
                 lambda: f"max({self.e('list_int', d + 1)} + [0])",
             ]
+            if self.classes:
+                opts += [lambda: f"{self.e('pt', d + 1)}.x", lambda: f"{self.e('pt', d + 1)}.total()",
+                         lambda: f"len({self.e('pt', d + 1)}.items)", lambda: f"{self.e('dc', d + 1)}.a",
+                         lambda: f"{self.e('pt', d + 1)}.bump({self.small()})", lambda: "P.LIMIT"]
+            if self.excs:
+                opts += [lambda: f"safe_int({self.e('str', d + 1)})",
+                         lambda: f"safe_get({self.e('list_int', d + 1)}, {a()})",
+                         lambda: f"safe_div({a()}, {a()} % 3)"]
         return self.pick(opts)()
 
     def e_float(self, d):
@@ -181,6 +197,16 @@ class Gen:
                 lambda: f"({self.e('list_int', d + 1)} {self.pick(['==', '<', '>='])} {self.e('list_int', d + 1)})",
                 lambda: f"({self.e('tuple', d + 1)} {self.pick(['==', '<', '>'])} {self.e('tuple', d + 1)})",
             ]
+            if self.classes:
+                opts += [lambda: f"({self.e('pt', d + 1)} {self.pick(['is', 'is not', '==', '!='])} {self.e('pt', d + 1)})",
+                         lambda: f"({self.e('dc', d + 1)} {self.pick(['==', '!=', 'is'])} {self.e('dc', d + 1)})",
+                         lambda: f"({self.e('pt', d + 1)} in {self.e('list_pt', d + 1)})",
+                         lambda: f"({self.e('dc', d + 1)} in [{self.e('dc', d + 1)}, {self.e('dc', d + 1)}])",
+                         lambda: f"{self.e('pt', d + 1)}.big()"]
+                if self.p_lt:
+                    opts.append(lambda: f"({self.e('pt', d + 1)} {self.pick(['<', '>'])} {self.e('pt', d + 1)})")
+                if self.d_lt:
+                    opts.append(lambda: f"({self.e('dc', d + 1)} {self.pick(['<', '>'])} {self.e('dc', d + 1)})")
         return self.pick(opts)()
 
     def e_str(self, d):
@@ -226,6 +252,45 @@ class Gen:
                 lambda: f"str({self.e('set_int', d + 1)})",
                 lambda: f"str({self.e('dict_if', d + 1)})",
             ]
+            if self.classes:
+                opts += [lambda: f"{self.e('pt', d + 1)}.name", lambda: f"{self.e('pt', d + 1)}.label()",
+                         lambda: f"{self.e('dc', d + 1)}.b", lambda: f"str({self.e('dc', d + 1)})",
+                         lambda: f"repr([{self.e('dc', d + 1)}])", lambda: f"f\"{{{self.e('dc', d + 1)}!r}}\"",
+                         lambda: "P.KIND"]
+                if self.p_repr:
+                    opts += [lambda: f"str({self.e('pt', d + 1)})", lambda: f"repr({self.e('list_pt', d + 1)})",
+                             lambda: f"f\"<{{{self.e('pt', d + 1)}}}>\""]
+        return self.pick(opts)()
+
+    def e_pt(self, d):
+        v = self.var("pt")
+        opts = [lambda: f"P({self.e('int', 3)}, {self.e('str', 3)})"]
+        if v:
+            opts += [lambda: v] * 4
+        if d < 3:
+            opts += [lambda: f"({self.e('list_pt', d + 1)} + [P(0, 'z')])[{self.r.randint(0, 1)}]",
+                     lambda: f"{self.e('pt', d + 1)}.grow({self.small()})"]
+        return self.pick(opts)()
+
+    def e_dc(self, d):
+        v = self.var("dc")
+        opts = [lambda: f"D({self.e('int', 3)}, {self.e('str', 3)})",
+                lambda: f"D({self.e('int', 3)}, {self.e('str', 3)}, {self.e('float', 3)})",
+                lambda: f"D(b={self.e('str', 3)}, a={self.e('int', 3)})"]
+        if v:
+            opts += [lambda: v] * 4
+        return self.pick(opts)()
+
+    def e_list_pt(self, d):
+        v = self.var("list_pt")
+        opts = [lambda: "[" + ", ".join(self.e("pt", 3) for _ in range(self.r.randint(1, 4))) + "]"]
+        if v:
+            opts += [lambda: v] * 3
+        if d < 3:
+            opts += [lambda: f"sorted({self.e('list_pt', d + 1)}, key=lambda q: (q.x, q.name))",
+                     lambda: f"[q for q in {self.e('list_pt', d + 1)} if q.x > {self.small()}]"]
+            if self.p_lt:
+                opts.append(lambda: f"sorted({self.e('list_pt', d + 1)}{self.pick(['', ', reverse=True'])})")
         return self.pick(opts)()
 
     def list_of(self, et, d):
@@ -391,6 +456,10 @@ class Gen:
             return [self.pick([f"{sv}.add({self.e('int')})", f"{sv}.discard({self.e('int')})",
                                f"{sv} |= {self.e('set_int')}", f"{sv} -= {self.e('set_int')}"]),
                     f"print({sv}, sorted({sv}), len({sv}))"]
+        if self.classes and k < 0.82 and self.chance(0.6):
+            return self.obj_stmt()
+        if self.excs and k < 0.87 and self.chance(0.6) and ind < 2:
+            return self.try_stmt(ind)
         if k < 0.87 and ind < 2:
             body = self.block(ind + 1)
             loop = self.pick([f"for qi{ind} in range({self.r.randint(0, 5)}):",
@@ -409,6 +478,69 @@ class Gen:
         self.vars[v] = "num"
         return [f"{v} = {self.e('int')}", f"print({v})", f"{v} += {self.e('float')}", f"print({v}, [{v}, 1, 2.0])"]
 
+    def obj_stmt(self):
+        p, d = self.var("pt"), self.var("dc")
+        if not p or self.chance(0.15):
+            rhs = self.e("pt")  # before the new name exists
+            return [f"{self.fresh('pt')} = {rhs}"]
+        if not d or self.chance(0.1):
+            rhs = self.e("dc")
+            return [f"{self.fresh('dc')} = {rhs}"]
+        show = self.pick([f"print({p}.x, {p}.name, {p}.items)", f"print({d}, {d}.f)",
+                          f"print({p}.x, {p}.total())"] + ([f"print({p})"] if self.p_repr else []))
+        ops = [lambda: f"{self.fresh('pt')} = {p}",  # a second name for the same object
+               lambda: f"{p}.x = {self.e('int')}", lambda: f"{p}.x += {self.e('int')}",
+               lambda: f"{p}.name += {self.e('str')}", lambda: f"{p}.items.append({self.e('int')})",
+               lambda: f"{p}.add({self.e('int')})", lambda: f"{p}.bump({self.e('int')})",
+               lambda: f"{d}.a -= {self.e('int')}", lambda: f"{d}.b = {self.e('str')}", lambda: f"{d}.f *= 2",
+               lambda: (lambda rhs: f"{self.fresh('list_pt')} = {rhs}")(self.e("list_pt")),
+               lambda: f"for q in {self.e('list_pt')}:\n    q.bump(1)\n    q.items.append(q.x)",
+               lambda: f"objs = {{'k': {p}}}\nobjs['k'].x -= 1",
+               lambda: f"print({p} is {self.e('pt')}, {d} == {self.e('dc')})",
+               lambda: f"print(max({self.e('list_pt')}, key=lambda q: q.x).name)",
+               lambda: f"print(sorted([{d}, {self.e('dc')}, {self.e('dc')}], key=lambda q: q.b))"]
+        if self.d_lt:
+            ops.append(lambda: f"print(sorted([{d}, {self.e('dc')}, {self.e('dc')}]), min({d}, {self.e('dc')}))")
+        if self.p_lt:
+            ops.append(lambda: f"hq = []\nfor q in {self.e('list_pt')}:\n    heapq.heappush(hq, q)\n"
+                               "print([heapq.heappop(hq).x for _ in range(len(hq))])")
+        return [self.pick(ops)(), show]
+
+    RISKY = ["print(int({s}))", "print({l}[{i}])", "print({ds}[{s}])", "print({i} // ({i} % 3))",
+             "print({f} / ({i} % 2))", "print({i} % ({i} % 2))", "print(next(iter({l})))", "print({l}.pop())",
+             "print(math.sqrt({f}))", "print({s}.index({s}))", "print({l}.index({i}))", "print(float({s}))",
+             "if {b}:\n    raise ValueError({s})", "raise KeyError({s})", "raise IndexError",
+             "raise TypeError({i})", "assert {b}, {s}", "print({ds}.pop({s}))", "print(chr({i}))",
+             "a_, b_ = {l}"]
+    CATCH = ["ValueError", "KeyError", "IndexError", "ZeroDivisionError", "(ValueError, KeyError)", "LookupError",
+             "ArithmeticError", "Exception", "TypeError", "StopIteration", "AssertionError", "(IndexError, ValueError)"]
+
+    def try_stmt(self, ind):
+        def risky():
+            r = self.pick(self.RISKY)
+            return r.format(s=self.e("str"), l=self.e("list_int"), i=self.e("int"), ds=self.e("dict_si"),
+                            f=self.e("float"), b=self.e("bool"))
+        before = dict(self.vars)
+        body = [risky()] + (self.block(ind + 1) if self.chance(0.4) else []) + ([risky()] if self.chance(0.3) else [])
+        self.vars = before
+        out = ["try:"] + ["    " + ln for b in body for ln in b.split("\n")]
+        nh = self.r.randint(0, 2) if self.chance(0.8) else 0
+        for j in range(nh):
+            self.n += 1
+            name = f"e{self.n}"
+            spec = self.pick(self.CATCH + ([""] if j == nh - 1 else []))  # a bare except comes last
+            head = f"except {spec} as {name}:" if spec and self.chance(0.6) else f"except {spec}:".replace("except :", "except:")
+            what = self.pick([f"print('caught', {name})", f"print(repr({name}))", f"print(str({name}) == '')"]) \
+                if " as " in head else self.pick(["print('caught')", "pass"])
+            out += [head, "    " + what]
+            if self.chance(0.2):
+                out.append("    " + self.pick(["raise", "print('handled')"]))
+        if len(out) > 1 and out[-1].startswith("    ") and any(x.startswith("except") for x in out) and self.chance(0.3):
+            out += ["else:", "    print('else')"]
+        if not any(x.startswith("except") for x in out) or self.chance(0.3):
+            out += ["finally:", "    print('finally')"]
+        return out
+
     def block(self, ind):
         before = dict(self.vars)
         out = []
@@ -420,6 +552,32 @@ class Gen:
 
     def program(self, n):
         head = ["import math", ""]
+        if self.classes:
+            head = ["import heapq", "import math", "from dataclasses import dataclass", "", "",
+                    "class P:", "    LIMIT = 10", "    KIND = 'plain'", "",
+                    "    def __init__(self, x, name):", "        self.x = x", "        self.name = name",
+                    "        self.items = []", "",
+                    "    def bump(self, k):", "        self.x += k", "        return self.x", "",
+                    "    def add(self, v):", "        self.items.append(v)", "        return self", "",
+                    "    def grow(self, k):", "        self.items.append(k)", "        return self", "",
+                    "    def total(self):", "        return sum(self.items) + self.x", "",
+                    "    def big(self):", "        return self.x > self.LIMIT", "",
+                    "    def label(self):", "        return self.name + ':' + str(self.x)", ""]
+            if self.p_repr:
+                head += ["    def __repr__(self):", "        return f'P({self.x}, {self.name!r}, {self.items})'", ""]
+            if self.p_lt:
+                head += ["    def __lt__(self, other):", "        return self.x < other.x", ""]
+            head += ["", "@dataclass", "class D:", "    a: int", "    b: str", "    f: float = 0.5", ""]
+            if self.d_lt:
+                head += ["    def __lt__(self, other):", "        return (self.a, self.b) < (other.a, other.b)", ""]
+            head.append("")
+        if self.excs:
+            head += ["", "def safe_int(s):", "    try:", "        return int(s)", "    except ValueError:",
+                     "        return -1", "", "",
+                     "def safe_get(xs, i):", "    try:", "        return xs[i]", "    except IndexError as e:",
+                     "        return -len(str(e))", "", "",
+                     "def safe_div(a, b):", "    r = 0", "    try:", "        r = a // b", "    except ZeroDivisionError:",
+                     "        r = -1", "    else:", "        r += 1", "    finally:", "        r *= 2", "    return r", "", ""]
         stmts = []
         for _ in range(n):
             stmts.append("\n".join(self.stmt()))
