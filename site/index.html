@@ -454,31 +454,27 @@ main()</pre>
   <div class="two">
     <div>
       <h2 id="start-h">Quickstart</h2>
-      <p class="intro">macOS with the Xcode command line tools (<code>clang++</code>) and <a href="https://docs.astral.sh/uv/">uv</a>.
-        Linux support is <a href="https://github.com/okarin1511/flintlang/pull/11">in review</a>.</p>
+      <p class="intro">macOS or Linux with <code>clang++</code> (or <code>g++</code> on Linux), Python 3.10 or newer.</p>
       <ol class="steps">
-        <li><p>Clone and set up a virtualenv with both packages.</p>
-<pre>git clone https://github.com/okarin1511/flintlang
-cd flintlang &amp;&amp; make setup</pre></li>
-        <li><p>Run your own program. Same arguments, same stdin.</p>
-<pre>.venv/bin/flint run app.py</pre></li>
+        <li><p>Install from PyPI.</p>
+<pre>pip install flintlang nx-flint</pre></li>
+        <li><p>Run your own program. Same arguments, same stdin, same output.</p>
+<pre>flint run app.py</pre></li>
         <li><p>Or switch NetworkX over.</p>
 <pre>nx.config.backend_priority = ["flint"]</pre></li>
-        <li><p>Check everything, or reproduce the chart.</p>
-<pre>make test
-make bench-nx</pre></li>
+        <li><p>Make Claude Code use it in every project.</p>
+<pre>claude plugin install flint --marketplace okarin1511/flintlang</pre></li>
       </ol>
     </div>
     <div>
       <h2 id="limits-h">Honest limits</h2>
       <p class="intro">What Flint does not do yet. Each one is either slower than it could be, or tracked as a bug.</p>
       <ul class="limits">
-        <li><b>A variable that is both int and float</b><span><code>x = 0</code> followed later by <code>x += 0.5</code> makes <code>x</code> a float throughout compiled code, so printing it before that line shows <code>0.0</code> where Python shows <code>0</code>. This is the biggest known difference.</span></li>
-        <li><b>macOS only, for now</b><span>Linux support and a Linux CI matrix are <a href="https://github.com/okarin1511/flintlang/pull/11">in review</a>.</span></li>
+        <li><b>Big ints and non-ASCII text run in CPython</b><span>Native ints are 64-bit and native strings are ASCII. <code>flint run</code> notices and reruns the program in CPython before any output is seen.</span></li>
         <li><b>A small native subset</b><span>No classes, exceptions, generators or nested functions in native code. They run in CPython: correct, not faster. Loop outlining still compiles the loops around them.</span></li>
         <li><b>The first call compiles</b><span>A few seconds per function or kernel, then cached in <code>~/.cache/flint</code>.</span></li>
         <li><b>nx-flint covers a set of algorithms</b><span>Multigraphs, directed clustering and weight functions are handed back to NetworkX. <code>pagerank</code> is deliberately left out: matching scipy's summation order bit for bit isn't feasible, and approximately equal isn't allowed.</span></li>
-        <li><b>Not on PyPI yet</b><span>Install from source as above.</span></li>
+        <li><b>Sets of strings iterate in their own order</b><span>CPython's order for them changes on every run anyway (hash randomisation); sets of ints, floats and tuples match exactly.</span></li>
       </ul>
     </div>
   </div>
