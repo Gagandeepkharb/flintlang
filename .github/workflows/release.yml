@@ -1,6 +1,6 @@
 name: release
-# Publishing a GitHub release tagged vX.Y.Z builds flintlang and nx-flint, checks the built wheels in a
-# fresh virtualenv, and uploads both to PyPI with Trusted Publishing (no API token). See RELEASING.md.
+# Publishing a GitHub release tagged vX.Y.Z builds flintlang, nx-flint and rouge-flint, checks the built
+# wheels in a fresh virtualenv, and uploads them to PyPI with Trusted Publishing (no API token). See RELEASING.md.
 on:
   release:
     types: [published]
@@ -11,15 +11,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - name: Tag matches both package versions
+      - name: Tag matches every package version
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          for p in packages/flint packages/nx-flint; do
+          for p in packages/flint packages/nx-flint packages/rouge-flint; do
             v=$(sed -n 's/^version = "\(.*\)"/\1/p' $p/pyproject.toml)
             [ "$v" = "$tag" ] || { echo "$p is version $v, the tag is $GITHUB_REF_NAME"; exit 1; }
           done
       - run: uv build packages/flint --out-dir dist
       - run: uv build packages/nx-flint --out-dir dist
+      - run: uv build packages/rouge-flint --out-dir dist
       - name: The wheels work in a fresh virtualenv
         run: |
           uv venv --python 3.13 /tmp/fresh
@@ -32,7 +33,12 @@ jobs:
           import networkx as nx, flintlang
           G = nx.karate_club_graph()
           assert nx.betweenness_centrality(G, backend='flint') == nx.betweenness_centrality(G)
-          assert set(flintlang.jit_report().values()) == {'native'}"
+          assert set(flintlang.jit_report().values()) == {'native'}
+          from rouge_score import rouge_scorer
+          import rouge_flint
+          a, b = 'the cat sat on the mat', 'a cat was sitting on the mat'
+          want = rouge_scorer.RougeScorer(['rouge1', 'rougeL']).score(a, b)
+          assert rouge_flint.RougeScorer(['rouge1', 'rougeL']).score(a, b) == want"
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -52,7 +58,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - run: rm -f dist/nx_flint-* dist/nx-flint-* && ls dist
+      - run: rm -f dist/nx_flint-* dist/nx-flint-* dist/rouge_flint-* dist/rouge-flint-* && ls dist
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   publish-nx-flint:
@@ -68,4 +74,19 @@ jobs:
           name: dist
           path: dist/
       - run: find dist -type f ! -name 'nx_flint-*' ! -name 'nx-flint-*' -delete && ls dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-rouge-flint:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi-rouge-flint
+    permissions:
+      id-token: write  # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - run: find dist -type f ! -name 'rouge_flint-*' ! -name 'rouge-flint-*' -delete && ls dist
       - uses: pypa/gh-action-pypi-publish@release/v1

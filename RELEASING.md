@@ -1,6 +1,6 @@
 # Releasing
 
-Both packages (`flintlang` and `nx-flint`) are published together by `.github/workflows/release.yml`
+All three packages (`flintlang`, `nx-flint` and `rouge-flint`) are published together by `.github/workflows/release.yml`
 when a GitHub release is published. It uses PyPI Trusted Publishing, so no API token is stored anywhere.
 
 ## One-time setup (Aseem, on pypi.org and github.com)
@@ -16,7 +16,8 @@ Neither project exists on PyPI yet, so each needs a *pending* publisher:
    - Environment name: `pypi`
 
    and click **Add**.
-3. Do the same again with PyPI Project Name `nx-flint` and Environment name **`pypi-nx-flint`** (all
+3. Do the same again with PyPI Project Name `nx-flint` and Environment name **`pypi-nx-flint`**, and with
+   `rouge-flint` and **`pypi-rouge-flint`** (all
    other fields identical). PyPI refuses two pending publishers with the same repository, workflow and
    environment, which is why each project has its own environment.
 4. On GitHub, **Settings → Environments** has `pypi` and `pypi-nx-flint`, each limited to `v*` tags and
@@ -26,7 +27,7 @@ The first successful upload turns each pending publisher into a normal one and c
 
 ## Each release
 
-1. Set the same `version` in `packages/flint/pyproject.toml` and `packages/nx-flint/pyproject.toml`
+1. Set the same `version` in the `pyproject.toml` of packages/flint, packages/nx-flint and packages/rouge-flint
    (the workflow refuses a tag that differs from either), commit and push.
 2. Create a GitHub release with tag `vX.Y.Z` (e.g. `v0.1.0`) and publish it.
 3. The workflow builds sdists and wheels for both, installs the wheels in a fresh virtualenv and checks
