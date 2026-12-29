@@ -1677,7 +1677,11 @@ inline List<Bytes> read_lines_b() { List<Bytes> r; while (has_line_b()) r.append
 // ---------- files: read mode loads the whole file; write mode buffers until close
 
 struct File {
-  struct Impl { Str data; i64 pos = 0; FILE* w = nullptr; std::string buf; bool binary = false; };
+  struct Impl {
+    Str data; i64 pos = 0; FILE* w = nullptr; std::string buf; bool binary = false;
+    // CPython closes a file when its last reference goes; so does Flint, writing what is buffered
+    ~Impl() { if (w) { fwrite(buf.data(), 1, buf.size(), w); fclose(w); } }
+  };
   Rc<Impl> f;
   File() : f(Rc<Impl>::make()) {}
   Str read() const { Str r(f->data.p + f->pos, f->data.n - f->pos); f->pos = f->data.n; return r; }
