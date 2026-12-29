@@ -15,6 +15,7 @@
 #include <functional>
 #include <initializer_list>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -195,8 +196,6 @@ inline Str mkstr(const std::string& s) {
   m[s.size()] = 0;
   return Str(m, (i64)s.size());
 }
-// sys.exit("text"): Python prints the text to stderr and exits with 1
-[[noreturn]] inline void sys_exit(Str s) { throw FlintRaise{"SystemExit", std::string(s.p, (size_t)s.n), "'text'"}; }
 inline bool operator==(Str a, Str b) {
   if (a.n != b.n) return false;
   const unsigned char* x = (const unsigned char*)a.p;
@@ -1323,6 +1322,8 @@ inline void putr(std::string& o, Str s) {
   }
   o += q;
 }
+// sys.exit("text"): Python prints the text to stderr and exits with 1
+[[noreturn]] inline void sys_exit(Str s) { std::string r; putr(r, s); throw FlintRaise{"SystemExit", std::string(s.p, (size_t)s.n), r}; }
 inline void put(std::string& o, Num x) { if (x.t == 2) put(o, x.d); else if (x.t == 1) put(o, x.i); else put(o, (bool)x.i); }
 template <class T> void put(std::string& o, const List<T>& l);
 template <class... Ts> void put(std::string& o, const std::tuple<Ts...>& t);
@@ -1391,6 +1392,26 @@ inline Str to_str(Str s) { return s; }
 template <class T> Str repr(const T& x) { std::string o; putr(o, x); return mkstr(o); }
 template <class K> [[noreturn]] void key_error(const K& k) { std::string o; putr(o, k); die("KeyError", o.c_str()); }
 template <class D> D dflav(D d, uint8_t f) { d.d->flavor = f; return d; }
+
+// ---------- exceptions as values: `except E as e`, then print(e), repr(e), raise e
+inline void put(std::string& o, const FlintRaise& e) { o += e.msg; }
+inline void putr(std::string& o, const FlintRaise& e) {  // ValueError('bad'), KeyError('k'), ValueError()
+  o += e.kind;
+  o += '(';
+  if (!e.rep.empty()) o += e.rep;
+  else if (!e.msg.empty() && !strcmp(e.kind, "KeyError")) o += e.msg;  // a KeyError's message is its key's repr
+  else if (!e.msg.empty()) putr(o, mkstr(e.msg));
+  o += ')';
+}
+inline bool truthy(const FlintRaise&) { return true; }
+// raise ValueError(x): str() of the exception is str(x), except a KeyError's, which is repr(x)
+template <class T> [[noreturn]] void raise_(const char* kind, const T& x) {
+  std::string m, r;
+  putr(r, x);
+  if (!strcmp(kind, "KeyError")) m = r;
+  else put(m, x);
+  throw FlintRaise{kind, m, r};
+}
 
 // ---------- class instances: dataclass repr and ==, and tuples of objects in order
 

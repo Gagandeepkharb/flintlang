@@ -212,6 +212,17 @@ IMPORTABLE = {
     "js": {"export"},
 }
 ANNOTATION_ONLY = {"typing", "__future__"}
+# The builtin exceptions native code raises, or a program may raise or catch, and their base classes.
+EXC_PARENT = {"BaseException": None, "Exception": "BaseException", "SystemExit": "BaseException",
+              "ArithmeticError": "Exception", "ZeroDivisionError": "ArithmeticError",
+              "OverflowError": "ArithmeticError", "LookupError": "Exception", "KeyError": "LookupError",
+              "IndexError": "LookupError", "ValueError": "Exception", "TypeError": "Exception",
+              "RuntimeError": "Exception", "NotImplementedError": "RuntimeError", "AssertionError": "Exception",
+              "AttributeError": "Exception", "NameError": "Exception", "UnboundLocalError": "NameError",
+              "StopIteration": "Exception", "EOFError": "Exception", "OSError": "Exception",
+              "FileNotFoundError": "OSError", "PermissionError": "OSError", "IsADirectoryError": "OSError",
+              "NotADirectoryError": "OSError", "FileExistsError": "OSError"}
+EXC_ALIAS = {"IOError": "OSError", "EnvironmentError": "OSError"}
 # builtins that take numbers or strings: given an object, Python needs dunders Flint does not compile
 NUMBER_BUILTINS = {"abs", "int", "float", "round", "divmod", "pow", "ord", "chr", "sum", "range", "bytes",
                    "bytearray", "dict.fromkeys", "collections.Counter", "set"}
@@ -219,7 +230,6 @@ MATH_FLOAT = {"sqrt", "log", "log2", "log10", "exp", "sin", "cos", "tan", "atan2
               "atan", "asin", "acos"}
 UNSUPPORTED = {
     ast.ClassDef: ("classes are not in Flint v0", "use tuples, or parallel lists or dicts"),
-    ast.Try: ("try/except is not in Flint v0", "check the condition before the operation"),
     ast.AsyncFunctionDef: ("async is not in Flint v0", None),
     ast.Yield: ("generators are not in Flint v0", "build and return a list"),
     ast.Starred: ("*args unpacking is not in Flint v0", "pass values one by one"),
@@ -363,6 +373,12 @@ def assigned_names(body):
             elif isinstance(s, (ast.While, ast.If)):
                 walk(s.body)
                 walk(s.orelse)
+            elif isinstance(s, ast.Try):
+                walk(s.body)
+                for h in s.handlers:
+                    walk(h.body)
+                walk(s.orelse)
+                walk(s.finalbody)
             elif isinstance(s, ast.With):
                 for item in s.items:
                     if item.optional_vars is not None:
@@ -867,6 +883,10 @@ class Compiler:
             if s.value is not None:
                 self.cur.returns_value = True
                 self.flow(self.cur.ret, self.ex(s.value), s)
+        elif isinstance(s, ast.Try):
+            self.i_try(s)
+        elif isinstance(s, ast.Raise):
+            self.i_raise(s)
         elif isinstance(s, ast.Assert):
             self.ex(s.test)
             if s.msg is not None:
@@ -892,6 +912,101 @@ class Compiler:
             raise FlintError(s, "nested functions are not in Flint v0", "define it at the top level")
         else:
             raise FlintError(s, f"{type(s).__name__} statements are not in Flint v0")
+
+    def exc_types(self, h):
+        """The builtin exception names an except clause names (BaseException for a bare except)."""
+        if h.type is None:
+            return ["BaseException"]
+        names = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+        out = []
+        for e in names:
+            if not (isinstance(e, ast.Name) and EXC_ALIAS.get(e.id, e.id) in EXC_PARENT and
+                    self.lookup(e.id, e) is None and e.id not in self.classes and e.id not in self.fns):
+                raise FlintError(e, "except of this exception type is not in Flint v0", "catch a builtin exception")
+            out.append(EXC_ALIAS.get(e.id, e.id))
+        return out
+
+    def i_try(self, s):
+        if self.pymods or self.pyfrom:
+            # a Python call inside could raise an exception native handlers do not see
+            raise FlintError(s, "try in a program that calls Python libraries is not in Flint v0")
+        if s.finalbody:
+            # C++ has no finally: Flint runs it after catching everything, which a return, break or
+            # continue would jump over
+            for part in [s.body, s.orelse, s.finalbody] + [h.body for h in s.handlers]:
+                for x in ast.walk(ast.Module(body=part, type_ignores=[])):
+                    if isinstance(x, (ast.Return, ast.Break, ast.Continue)) and not self.inside_loop_or_def(part, x):
+                        raise FlintError(x, "return, break or continue across a finally is not in Flint v0")
+        for b in s.body:
+            self.i_stmt(b)
+        self.handling = getattr(self, "handling", 0)
+        for h in s.handlers:
+            self.exc_types(h)
+            sc = {}
+            if h.name:
+                if h.name in assigned_names(h.body)[0]:
+                    raise FlintError(h, f"assigning to {h.name} inside its except clause is not in Flint v0")
+                self.handler_name_unique(h)
+                sc[h.name] = (self.nt.setdefault(id(h), mk("exc")), f"x{self.scope_no(h)}_{h.name}")
+            self.scopes.append(sc)
+            self.handling += 1
+            try:
+                for b in h.body:
+                    self.i_stmt(b)
+            finally:
+                self.handling -= 1
+                self.scopes.pop()
+        for b in s.orelse + s.finalbody:
+            self.i_stmt(b)
+
+    def inside_loop_or_def(self, part, x):
+        """True if `x` (a return/break/continue) only leaves a loop or a def that is itself inside `part`."""
+        for top in part:
+            for n in ast.walk(top):
+                if isinstance(n, (ast.FunctionDef, ast.Lambda)) and any(c is x for c in ast.walk(n)):
+                    return True
+                if isinstance(x, (ast.Break, ast.Continue)) and isinstance(n, (ast.For, ast.While)) and \
+                        any(c is x for b in n.body for c in ast.walk(b)):
+                    return True
+        return False
+
+    def handler_name_unique(self, h):
+        """`except E as e` deletes e when the clause ends, and makes e local to the whole function: any
+        other use of that name in the function would see that, so it runs in CPython."""
+        body = self.cur.node.body if self.cur else self.main_body
+        binders = [x for top in body for x in ast.walk(top) if isinstance(x, ast.ExceptHandler) and x.name == h.name]
+        inside = {id(x) for b in binders for x in ast.walk(ast.Module(body=b.body, type_ignores=[]))}
+        for b in binders:
+            if b is not h and id(b) in {id(x) for x in ast.walk(ast.Module(body=h.body, type_ignores=[]))}:
+                raise FlintError(b, f"nested except clauses both named {h.name} are not in Flint v0")
+        for top in body:
+            for x in ast.walk(top):
+                if isinstance(x, ast.Name) and x.id == h.name and id(x) not in inside:
+                    raise FlintError(x, f"{h.name} is also used outside its except clause; Python deletes it there")
+        if h.name in self.globals or (self.cur and h.name in self.cur.globals):
+            raise FlintError(h, f"{h.name} is also a global; Python deletes it after the except clause")
+
+    def i_raise(self, s):
+        if s.cause is not None:
+            raise FlintError(s, "raise ... from ... is not in Flint v0")
+        e = s.exc
+        if e is None:
+            if not getattr(self, "handling", 0):
+                raise FlintError(s, "a bare raise outside an except clause is not in Flint v0")
+            return
+        if isinstance(e, ast.Name) and kind(self.ex(e) if self.lookup(e.id, e) else mk("?")) == "exc":
+            return
+        call = e if isinstance(e, ast.Call) else None
+        f = call.func if call else e
+        if not (isinstance(f, ast.Name) and f.id in EXC_PARENT and self.lookup(f.id, f) is None and
+                f.id not in self.classes and f.id not in self.fns):
+            raise FlintError(s, "raise of this exception is not in Flint v0", "raise a builtin exception such as ValueError")
+        if call is not None:
+            if call.keywords or len(call.args) > 1:
+                raise FlintError(s, f"{f.id}() with more than one argument is not in Flint v0")
+            for a in call.args:
+                if kind(self.ex(a)) not in ("int", "float", "bool", "str", None):
+                    raise FlintError(a, f"{f.id}() of a {show(self.ex(a))} is not in Flint v0")
 
     def is_main_guard(self, test):
         return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__")
@@ -1957,11 +2072,15 @@ class Compiler:
             return "Py"
         if k.startswith("obj:"):
             return f"O_{k[4:]}"
+        if k == "exc":
+            return "FlintRaise"
         return "i64"
 
     def has_obj(self, tv):
+        """True if values of this type hold objects (class instances or caught exceptions), which only
+        compare, hash and sort as Python does where Flint says so."""
         t = find(tv).t
-        return t is not None and (t.k.startswith("obj:") or any(self.has_obj(a) for a in t.a))
+        return t is not None and (t.k.startswith("obj:") or t.k == "exc" or any(self.has_obj(a) for a in t.a))
 
     def hashable(self, tv):
         """Objects as dict keys or set items: a dataclass is unhashable and a plain object hashes by its
@@ -2114,6 +2233,17 @@ class Compiler:
                         if item.optional_vars is not None:
                             store(item.optional_vars, da)
                     return block(s.body, da)
+                elif isinstance(s, ast.Try):
+                    # A handler can start after any part of the body ran, so it is checked as if none
+                    # did; after the statement, what every way through it (body and else, or a
+                    # handler) assigned, plus the finally.
+                    outs = [block(s.orelse, block(s.body, da))]
+                    for h in s.handlers:
+                        if h.type is not None:
+                            ex(h.type, da, set())
+                        outs.append(block(h.body, set(da)))
+                    block(s.finalbody, set(da))
+                    return block(s.finalbody, set.intersection(*outs))
                 elif not isinstance(s, (ast.FunctionDef, ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
                     ex(s, da, set())
                 return da
@@ -2150,6 +2280,12 @@ class Compiler:
         for local, (mod, attr) in self.pyfrom.items():
             out.append(f'static Py& pf_{local}() {{ static Py* f = new Py(py_attr(py_import("{mod}"), "{attr}")); return *f; }}')
         called = [fn for fn in self.all_fns() if fn.called]
+        pairs = ", ".join(f'{{"{k}", "{v}"}}' for k, v in EXC_PARENT.items() if v)
+        out.append("static bool exc_is(const FlintRaise& e, const char* cls) {  // isinstance(e, cls) for builtin exceptions")
+        out.append(f"  static const char* const up[][2] = {{{pairs}}};")
+        out.append("  for (const char* k = e.kind; k;) { if (!strcmp(k, cls)) return true; const char* p = nullptr;")
+        out.append("    for (auto& u : up) if (!strcmp(u[0], k)) { p = u[1]; break; } k = p; }")
+        out.append("  return false; }")
         self.g_class_decls(out)
         for name, (tv, cname) in self.globals.items():
             if kind(tv) == "none":
@@ -2304,6 +2440,8 @@ class Compiler:
         t = find(tv).t
         if t is None:
             return
+        if t.k == "exc":
+            raise FlintError(node, "sorting exceptions is a TypeError in Python")
         if t.k.startswith("obj:"):
             c = self.classes[t.k[4:]]
             lt = c.methods.get("__lt__")
@@ -2384,7 +2522,12 @@ class Compiler:
                     self.g_assign(item.optional_vars, code, self.t(item.context_expr), out, d + 1)
                     if kind(self.t(item.context_expr)) in ("file", "fileb"):
                         closers.append(self.g(item.optional_vars))
-            self.g_block(s.body, out, d + 1)
+            if closers:  # the file closes however the block ends, as Python's with does
+                out.append(f"{ind}  try {{")
+                self.g_block(s.body, out, d + 2)
+                out.append(f"{ind}  }} catch (...) {{ {' '.join(f'{c}.close();' for c in closers)} throw; }}")
+            else:
+                self.g_block(s.body, out, d + 1)
             for c in closers:
                 out.append(f"{ind}  {c}.close();")
             out.append(f"{ind}}}")
@@ -2428,6 +2571,21 @@ class Compiler:
             out.append(f"{ind}return {self.g(s.value)};" if s.value is not None else f"{ind}return;")
         elif isinstance(s, ast.Pass):
             pass
+        elif isinstance(s, ast.Try):
+            self.g_try(s, out, d)
+        elif isinstance(s, ast.Raise):
+            e = s.exc
+            if e is None:
+                out.append(f"{ind}throw;")  # inside a catch block: the exception being handled
+            elif isinstance(e, ast.Name) and id(e) in self.nt and kind(self.t(e)) == "exc":
+                out.append(f"{ind}throw FlintRaise({self.g(e)});")
+            else:
+                f = e.func if isinstance(e, ast.Call) else e
+                if isinstance(e, ast.Call) and e.args:
+                    self.printable(e.args[0], self.t(e.args[0]))
+                    out.append(f'{ind}raise_("{f.id}", {self.g(e.args[0])});')
+                else:
+                    out.append(f'{ind}throw FlintRaise{{"{f.id}", "", ""}};')
         elif isinstance(s, ast.Assert):
             msg = ""
             if s.msg is not None:  # evaluated only when the assertion fails
@@ -2443,6 +2601,50 @@ class Compiler:
             pass
         else:
             raise FlintError(s, f"{type(s).__name__} is not in Flint v0")
+
+    def g_try(self, s, out, d):
+        """try/except/else/finally as C++ try/catch. A handler checks the exception's type against the
+        builtin hierarchy and rethrows what it does not name; else runs when the body completed; finally
+        runs after catching everything, then rethrows what it caught (Flint keeps return, break and
+        continue out of a try that has a finally, see i_try)."""
+        ind = "  " * d
+        if s.finalbody:
+            pend = self.fresh("_pend")
+            out.append(f"{ind}{{ std::optional<FlintRaise> {pend};")
+            out.append(f"{ind}try {{")
+            self.g_try_except(s, out, d + 1)
+            out.append(f"{ind}}} catch (FlintRaise& _x) {{ {pend} = _x; }}")
+            self.g_block(s.finalbody, out, d)
+            out.append(f"{ind}if ({pend}) throw *{pend}; }}")
+        else:
+            self.g_try_except(s, out, d)
+
+    def g_try_except(self, s, out, d):
+        ind = "  " * d
+        if not s.handlers:
+            self.g_block(s.body, out, d)
+            return
+        ok = self.fresh("_ok") if s.orelse else None
+        if ok:
+            out.append(f"{ind}bool {ok} = false;")
+        out.append(f"{ind}try {{")
+        self.g_block(s.body, out, d + 1)
+        if ok:
+            out.append(f"{ind}  {ok} = true;")
+        e = self.fresh("_e")
+        out.append(f"{ind}}} catch (FlintRaise& {e}) {{")
+        for i, h in enumerate(s.handlers):
+            cond = " || ".join(f'exc_is({e}, "{t}")' for t in self.exc_types(h))
+            out.append(f"{ind}  {'if' if i == 0 else '} else if'} ({cond}) {{")
+            if h.name:
+                out.append(f"{ind}    FlintRaise x{self.scope_no(h)}_{h.name} = {e};")
+            self.g_block(h.body, out, d + 2)
+        out.append(f"{ind}  }} else throw;")
+        out.append(f"{ind}}}")
+        if ok:
+            out.append(f"{ind}if ({ok}) {{")
+            self.g_block(s.orelse, out, d + 1)
+            out.append(f"{ind}}}")
 
     loops = []
     guards = set()      # range loop variables (C++ names) known to be within 2**40 in the code being emitted
@@ -3129,6 +3331,8 @@ class Compiler:
                 code = f"contains({b}, {a})"
             return f"(!{code})" if isinstance(op, ast.NotIn) else code
         kl, kr = kind(self.t(l)), kind(self.t(r))
+        if "exc" in (kl, kr) or (isinstance(op, (ast.In, ast.NotIn)) and self.has_obj(self.t(r)) and kl == "exc"):
+            raise FlintError(l, "comparing exceptions is not in Flint v0")
         objs = [k for k in (kl, kr) if k and k.startswith("obj:")]
         if isinstance(op, (ast.Is, ast.IsNot)) and len(objs) == 2 and kl == kr:
             return f"({'' if isinstance(op, ast.Is) else '!'}same({a}, {b}))"

@@ -13,12 +13,32 @@ def run(args, tmp_path, src):
 
 
 def test_uncaught_error_looks_like_python(tmp_path):
-    src = "def f():\n    raise ValueError('boom')\n\nf()\n"
+    # In hybrid mode (importing json keeps this program in CPython) the whole traceback is Python's.
+    src = "import json\n\n\ndef f():\n    raise ValueError(json.dumps('boom'))\n\nf()\n"
     want = run([], tmp_path, src)
     got = run(["-m", "flintlang", "run"], tmp_path, src)
     assert got.returncode == want.returncode == 1
     assert got.stderr == want.stderr
     assert "flintlang" not in got.stderr
+
+
+@pytest.mark.parametrize("src", [
+    "def f():\n    raise ValueError('boom')\n\nprint('out')\nf()\n",
+    "def f(x):\n    if x > 1:\n        raise KeyError(x)\n    return x\n\nprint(f(1))\nf(5)\n",
+    "try:\n    {}['a']\nexcept KeyError:\n    raise RuntimeError('wrapped')\n",
+    "try:\n    int('x')\nexcept ValueError:\n    raise\n",
+    "try:\n    print(1)\nfinally:\n    raise IndexError\n",
+    "raise Exception('plain', )\n",
+])
+def test_uncaught_native_exception_ends_like_python(tmp_path, src):
+    # Natively: the same output, then Python's last traceback line and exit code 1.
+    p = tmp_path / "prog.py"
+    p.write_text(src)
+    subprocess.run([sys.executable, "-m", "flintlang", "build", str(p), "-o", str(tmp_path / "prog")], check=True)
+    want = run([], tmp_path, src)
+    for got in (run(["-m", "flintlang", "run"], tmp_path, src), subprocess.run([str(tmp_path / "prog")], capture_output=True, text=True)):
+        assert (got.returncode, got.stdout) == (want.returncode, want.stdout) == (1, want.stdout)
+        assert got.stderr.splitlines()[-1] == want.stderr.splitlines()[-1]
 
 
 def test_exit_code_passes_through(tmp_path):
@@ -258,6 +278,23 @@ CLASSES_IN_PYTHON = [
     # the class is used before its statement runs
     "def make():\n    return P()\n\n\nm = make()\nclass P:\n    pass\n",
 ]
+
+
+TRY_IN_PYTHON = [
+    # a return across finally, raise ... from, user exception classes, exception attributes
+    "def f():\n    try:\n        return 1\n    finally:\n        print('fin')\n\n\nprint(f())\n",
+    "try:\n    int('x')\nexcept ValueError as e:\n    raise KeyError('k') from e\n",
+    "class E(Exception):\n    pass\n\n\ntry:\n    raise E('mine')\nexcept E as e:\n    print('caught', e)\n",
+    "try:\n    int('x')\nexcept ValueError as e:\n    print(e.args)\n",
+    "try:\n    int('x')\nexcept ValueError as e:\n    pass\nprint('e' in dir())\n",
+    "def f(n):\n    return f(n + 1)\n\n\ntry:\n    f(0)\nexcept RecursionError:\n    print('deep')\n",
+    "for i in range(3):\n    try:\n        continue\n    finally:\n        print(i)\n",
+]
+
+
+@pytest.mark.parametrize("src", TRY_IN_PYTHON)
+def test_try_flint_does_not_compile_runs_in_python(tmp_path, src):
+    test_classes_flint_does_not_compile_run_in_python(tmp_path, src)
 
 
 @pytest.mark.parametrize("src", CLASSES_IN_PYTHON)
