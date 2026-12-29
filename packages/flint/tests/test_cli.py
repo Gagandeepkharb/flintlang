@@ -310,6 +310,7 @@ TRY_IN_PYTHON = [
     "try:\n    int('x')\nexcept ValueError as e:\n    pass\nprint('e' in dir())\n",
     "def f(n):\n    return f(n + 1)\n\n\ntry:\n    f(0)\nexcept RecursionError:\n    print('deep')\n",
     "for i in range(3):\n    try:\n        continue\n    finally:\n        print(i)\n",
+    "print(1)\ntry:\n    pass\nexcept:\n    pass\nexcept ValueError:\n    pass\n",  # a SyntaxError
 ]
 
 

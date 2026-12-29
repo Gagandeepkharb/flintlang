@@ -937,6 +937,9 @@ class Compiler:
                 for x in ast.walk(ast.Module(body=part, type_ignores=[])):
                     if isinstance(x, (ast.Return, ast.Break, ast.Continue)) and not self.inside_loop_or_def(part, x):
                         raise FlintError(x, "return, break or continue across a finally is not in Flint v0")
+        for h in s.handlers[:-1]:
+            if h.type is None:  # Python's compiler rejects this: CPython raises its SyntaxError
+                raise FlintError(h, "default 'except:' must be last")
         for b in s.body:
             self.i_stmt(b)
         self.handling = getattr(self, "handling", 0)
