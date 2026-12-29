@@ -358,18 +358,34 @@ inline Str py_in_hook() {
   if (PyBytes_AsStringAndSize(data.o, &p, &n) < 0) py_fail();
   return mkstr(std::string(p, (size_t)n));
 }
-inline PyObject* py_exc(const char* kind) {
-  std::string k(kind);
-  if (k == "IndexError") return PyExc_IndexError;
-  if (k == "KeyError") return PyExc_KeyError;
-  if (k == "ValueError") return PyExc_ValueError;
-  if (k == "ZeroDivisionError") return PyExc_ZeroDivisionError;
-  if (k == "EOFError") return PyExc_EOFError;
-  if (k == "AssertionError") return PyExc_AssertionError;
-  if (k == "TypeError") return PyExc_TypeError;
-  if (k == "SystemExit") return PyExc_SystemExit;
-  if (k == "FileNotFoundError") return PyExc_FileNotFoundError;
-  if (k == "StopIteration") return PyExc_StopIteration;
-  return PyExc_RuntimeError;
+// Writes the native output buffer while a Python error is pending (writing calls into Python).
+inline void flush_keeping_error() {
+  PyObject *t, *v, *tb;
+  PyErr_Fetch(&t, &v, &tb);
+  flush_out();
+  PyErr_Restore(t, v, tb);
+}
+// Raises a native error in Python as Python raises it: the builtin exception of that name, with the
+// key for a KeyError (its message is the key's repr) and the int code for a SystemExit.
+inline void py_raise(const FlintRaise& e) {
+  PyObject* exc = PyDict_GetItemString(PyEval_GetBuiltins(), e.kind);  // borrowed
+  if (!exc || !PyExceptionClass_Check(exc)) exc = PyExc_RuntimeError;
+  std::string k(e.kind);
+  PyObject* arg = nullptr;
+  if (k == "SystemExit") arg = PyLong_FromString(e.msg.c_str(), nullptr, 10);
+  else if (k == "KeyError") {
+    Py ast(PyImport_ImportModule("ast"));
+    if (ast.o) arg = PyObject_CallMethod(ast.o, "literal_eval", "s", e.msg.c_str());
+  }
+  if (!arg) {
+    PyErr_Clear();
+    PyErr_SetString(exc, e.msg.c_str());
+    return;
+  }
+  PyObject* inst = PyObject_CallOneArg(exc, arg);  // exc(arg): a tuple key stays one argument
+  Py_DECREF(arg);
+  if (!inst) return;
+  PyErr_SetObject(exc, inst);
+  Py_DECREF(inst);
 }
 #endif

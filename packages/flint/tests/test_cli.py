@@ -26,6 +26,15 @@ def test_exit_code_passes_through(tmp_path):
     assert run(["-m", "flintlang", "run"], tmp_path, src).returncode == 3
 
 
+def test_exit_code_from_native_code_in_hybrid_mode(tmp_path):
+    # sys.exit(3) inside a function compiled in hybrid mode (the program imports json) exits with 3.
+    src = "import json\nimport sys\n\n\ndef bye(n):\n    for i in range(n):\n        print(i)\n    sys.exit(n)\n\n\n" \
+          "print(json.dumps(0))\nbye(3)\n"
+    want = run([], tmp_path, src)
+    got = run(["-m", "flintlang", "run"], tmp_path, src)
+    assert (got.returncode, got.stdout, got.stderr) == (want.returncode, want.stdout, want.stderr) == (3, want.stdout, "")
+
+
 def test_changing_size_while_looping_stops_like_python(tmp_path):
     # Native builds: the same output up to the error, then the same exception and exit code.
     for src in ["d = {1: 2, 3: 4}\nfor k in d:\n    print(k)\n    d[k * 10] = 0\n",

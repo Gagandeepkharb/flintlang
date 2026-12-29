@@ -2216,12 +2216,12 @@ class Compiler:
                 out.append("  try {")
                 out.append("    " + " ".join(conv))
                 out.append(f"    {run}")
+                # A fallback reruns the call in CPython, which prints everything again; a real error keeps
+                # what was printed before it, as in Python.
                 out.append("  } catch (FlintRaise& e) {")
-                out.append('    g_out.clear();')
-                out.append('    if (std::string(e.kind) == "FlintOverflow") return fallback("an int outgrew 64 bits");')
-                out.append('    if (std::string(e.kind) == "FlintFallback") return fallback(e.msg.c_str());')
-                out.append("    PyErr_SetString(py_exc(e.kind), e.msg.c_str()); return nullptr;")
-                out.append("  } catch (PyFail&) { g_out.clear(); return nullptr; }")
+                out.append('    if (std::string(e.kind) == "FlintFallback") { g_out.clear(); return fallback(e.msg.c_str()); }')
+                out.append("    flush_out(); py_raise(e); return nullptr;")
+                out.append("  } catch (PyFail&) { flush_keeping_error(); return nullptr; }")
                 out.append("}")
             out.append("static PyMethodDef methods[] = {" + "".join(
                 f'{{"{n}", w_{n}, METH_VARARGS, nullptr}}, ' for n in names) + "{nullptr, nullptr, 0, nullptr}};")
