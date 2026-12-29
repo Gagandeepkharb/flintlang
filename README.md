@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/okarin1511/flintlang/actions/workflows/ci.yml"><img src="https://github.com/okarin1511/flintlang/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <a href="https://pypi.org/project/flintlang/"><img src="https://img.shields.io/pypi/v/flintlang?label=pypi" alt="PyPI"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS and Linux">
   <img src="https://img.shields.io/badge/status-v0.1%2C%20early-orange" alt="v0.1">
@@ -97,9 +98,16 @@ flowchart LR
 
 ## Try it
 
-You need macOS or Linux with clang++ and [uv](https://docs.astral.sh/uv/). On macOS, clang++ comes
-with the Xcode command line tools. On Linux, g++ works too: set `FLINT_CXX=g++` to choose it, and
-Flint falls back to g++ on its own when clang++ is not installed.
+```bash
+pip install flintlang nx-flint      # or: uv tool install flintlang (puts `flint` on PATH)
+flint run app.py
+```
+
+You need macOS or Linux with clang++. On macOS, clang++ comes with the Xcode command line tools. On
+Linux, g++ works too: set `FLINT_CXX=g++` to choose it, and Flint falls back to g++ on its own when
+clang++ is not installed.
+
+To work on Flint itself or reproduce the benchmarks (needs [uv](https://docs.astral.sh/uv/)):
 
 ```bash
 git clone https://github.com/okarin1511/flintlang && cd flintlang
@@ -136,8 +144,8 @@ immutable tuple): its native form is built on the first call and reused after th
 ### Use it from Claude Code
 
 ```bash
-uv tool install "git+https://github.com/okarin1511/flintlang#subdirectory=packages/flint"  # flint on PATH
-claude plugin install flint --marketplace okarin1511/flintlang                               # every project
+uv tool install flintlang                                        # flint on PATH
+claude plugin install flint --marketplace okarin1511/flintlang   # every project
 ```
 
 The plugin makes Claude run the Python it writes with `flint run`, without being asked. On 20 broad
@@ -196,7 +204,6 @@ the graph, and every row checks that the result equals NetworkX's. Timings vary 
 - **Sets of strings iterate in an order of their own.** CPython's string-set order changes on every
   run anyway (hash randomisation); sets of ints, floats and tuples match CPython exactly.
 - **The first call compiles,** which takes a few seconds per kernel. Builds are cached in `~/.cache/flint`.
-- **Not on PyPI yet.** Install from source as above.
 
 ## Contributing
 
