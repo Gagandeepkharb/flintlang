@@ -208,3 +208,33 @@ def test_unrunnable_paths_fail_like_python(tmp_path):
         want = subprocess.run([sys.executable, p], capture_output=True, text=True)
         got = subprocess.run([sys.executable, "-m", "flintlang", "run", p], capture_output=True, text=True)
         assert (got.returncode, got.stdout, got.stderr) == (want.returncode, want.stdout, want.stderr), name
+
+
+CLASSES_IN_PYTHON = [
+    # inheritance, decorators on methods, attributes Python only creates on some paths or later
+    "class A:\n    def f(self):\n        return 1\n\n\nclass B(A):\n    pass\n\n\nprint(B().f())\n",
+    "class P:\n    def __init__(self):\n        self._x = 2\n\n    @property\n    def x(self):\n        return self._x\n\n\nprint(P().x)\n",
+    "class P:\n    def __init__(self, a):\n        if a:\n            self.x = 1\n\n\np = P(True)\nprint(p.x)\n",
+    "class P:\n    def __init__(self):\n        self.x = 1\n\n\np = P()\np.y = 2\nprint(p.x + p.y)\n",
+    "class P:\n    def __init__(self):\n        self.show()\n        self.x = 1\n\n    def show(self):\n        print('init')\n\n\nprint(P().x)\n",
+    "class P:\n    def __init__(self, v):\n        self.v = v\n\n    def __add__(self, o):\n        return P(self.v + o.v)\n\n\nprint((P(1) + P(2)).v)\n",
+    "class P:\n    items = []\n\n    def __init__(self):\n        self.items.append(1)\n\n\nP()\nP()\nprint(P.items)\n",
+    # objects as dict keys or in sets hash by address; printing one shows its address
+    "class P:\n    pass\n\n\nd = {P(): 1}\nprint(len(d))\n",
+    "class P:\n    pass\n\n\nprint(type(P()).__name__, isinstance(P(), P))\n",
+    "class P:\n    def __init__(self):\n        self.x = 1\n\n\nprint(str(P())[:10])\n",
+    # the class is used before its statement runs
+    "def make():\n    return P()\n\n\nm = make()\nclass P:\n    pass\n",
+]
+
+
+@pytest.mark.parametrize("src", CLASSES_IN_PYTHON)
+def test_classes_flint_does_not_compile_run_in_python(tmp_path, src):
+    p = tmp_path / "prog.py"
+    p.write_text(src)
+    b = subprocess.run([sys.executable, "-m", "flintlang", "build", str(p), "-o", str(tmp_path / "prog")],
+                       capture_output=True, text=True)
+    assert b.returncode == 1 and "error:" in b.stderr  # a FlintError, never a C++ backend failure
+    want = run([], tmp_path, src)
+    got = run(["-m", "flintlang", "run"], tmp_path, src)
+    assert (got.returncode, got.stdout, got.stderr) == (want.returncode, want.stdout, want.stderr)

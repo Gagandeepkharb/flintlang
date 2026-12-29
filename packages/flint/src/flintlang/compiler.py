@@ -161,6 +161,8 @@ def show(tv):
         return f"dict[{show(t.a[0])}, {show(t.a[1])}]"
     if t.k == "tuple":
         return "tuple[" + ", ".join(show(x) for x in t.a) + "]"
+    if t.k.startswith("obj:"):
+        return t.k[4:]
     return t.k
 
 
@@ -193,7 +195,7 @@ def unify(a, b, node):
                      "a Flint variable, list element or dict value holds one type; use a separate name")
 
 
-MODULES = {"sys", "math", "heapq", "collections", "string", "bisect", "functools", "itertools"}
+MODULES = {"sys", "math", "heapq", "collections", "string", "bisect", "functools", "itertools", "dataclasses"}
 BUILTINS = {"print", "len", "range", "enumerate", "zip", "sorted", "reversed", "list", "set", "dict", "tuple",
             "int", "float", "str", "bool", "ord", "chr", "abs", "min", "max", "sum", "any", "all", "map",
             "input", "iter", "next", "divmod", "pow", "round", "open", "exit", "quit", "repr", "bytearray",
@@ -206,9 +208,13 @@ IMPORTABLE = {
     "sys": {"stdin", "stdout", "stderr", "exit", "setrecursionlimit", "maxsize", "argv"},
     "string": {"ascii_lowercase", "ascii_uppercase", "ascii_letters", "digits"},
     "bisect": {"bisect_left", "bisect_right", "insort"},
+    "dataclasses": {"dataclass"},
     "js": {"export"},
 }
 ANNOTATION_ONLY = {"typing", "__future__"}
+# builtins that take numbers or strings: given an object, Python needs dunders Flint does not compile
+NUMBER_BUILTINS = {"abs", "int", "float", "round", "divmod", "pow", "ord", "chr", "sum", "range", "bytes",
+                   "bytearray", "dict.fromkeys", "collections.Counter", "set"}
 MATH_FLOAT = {"sqrt", "log", "log2", "log10", "exp", "sin", "cos", "tan", "atan2", "hypot", "fabs", "pow",
               "atan", "asin", "acos"}
 UNSUPPORTED = {
@@ -278,6 +284,11 @@ SET_FN = {"union": "s_union", "intersection": "s_inter", "difference": "s_diff",
           "isdisjoint": "s_isdisjoint"}
 
 
+def literal(e):
+    """A constant expression with no None in it: a class attribute or dataclass default Flint inlines."""
+    return is_const(e) and not any(isinstance(x, ast.Constant) and x.value is None for x in ast.walk(e))
+
+
 def is_const(e):
     """True if CPython folds `e` to a constant, which makes a display of 3+ of them a frozenset constant."""
     if isinstance(e, ast.Constant):
@@ -299,9 +310,11 @@ def is_const(e):
 
 
 class Fn:
-    def __init__(self, node):
+    def __init__(self, node, cls=None):
         self.node = node
-        self.name = node.name
+        self.name = node.name if cls is None else f"{cls}.{node.name}"
+        self.cname = f"f_{node.name}" if cls is None else f"m_{cls}_{node.name}"
+        self.cls = cls  # the class a method belongs to, else None
         self.params = [a.arg for a in node.args.args]
         self.ptv = {p: TV() for p in self.params}
         self.ret = TV()
@@ -310,6 +323,19 @@ class Fn:
         self.called = False
         self.returns_value = False
         self.export = False
+
+
+class Cls:
+    """A class Flint compiles: a plain class whose __init__ sets its attributes, or a @dataclass.
+    Instances are handles to one struct of fields, so aliasing works as in Python."""
+
+    def __init__(self, node, dataclass):
+        self.node = node
+        self.name = node.name
+        self.dataclass = dataclass
+        self.fields = {}     # attribute -> TV, in the order dataclass fields (or __init__) set them
+        self.consts = {}     # class-level constant -> its value expression
+        self.methods = {}    # name -> Fn
 
 
 def assigned_names(body):
@@ -377,6 +403,8 @@ class Compiler:
         self.cid = {}       # id(comprehension or lambda) -> scope number
         self.names = {}     # imported or aliased name -> canonical builtin
         self.fns = {}
+        self.classes = {}   # class name -> Cls
+        self.attrk = {}     # id(Attribute) -> ("field" | "const", class name)
         self.globals = {}
         self.cur = None
         self.scopes = []
@@ -461,7 +489,18 @@ class Compiler:
                         raise FlintError(s, f"{s.module}.{a.name} is not available in Flint v0")
                     else:
                         self.pyfrom[a.asname or a.name] = (s.module, a.name)
-        main_body = [s for s in tree.body if not isinstance(s, (ast.FunctionDef, ast.Import, ast.ImportFrom))]
+        for i, s in enumerate(tree.body):
+            if isinstance(s, ast.ClassDef):
+                if s.name in self.fns or s.name in self.classes:
+                    raise FlintError(s, f"{s.name} is defined twice")
+                self.classes[s.name] = self.setup_class(s)
+                # Python creates the class when this statement runs: code before it that could reach the
+                # class (any call, or its name) would meet a NameError there, so it runs in CPython.
+                for e in tree.body[:i]:
+                    if not isinstance(e, (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)) and \
+                            any(isinstance(x, ast.Call) or (isinstance(x, ast.Name) and x.id == s.name) for x in ast.walk(e)):
+                        raise FlintError(e, f"this runs before class {s.name} is defined")
+        main_body = [s for s in tree.body if not isinstance(s, (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom))]
         for s in main_body:
             if isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name):
                 c = self.canonical(s.value)
@@ -472,7 +511,7 @@ class Compiler:
         self.main_body = [s for s in main_body if not getattr(s, "flint_alias", False)]
         gnames, _ = assigned_names(self.main_body)
         self.globals = {n: (TV(), f"gv_{n}") for n in sorted(gnames)}
-        for fn in self.fns.values():
+        for fn in self.all_fns():
             loc, glob = assigned_names(fn.node.body)
             fn.globals = glob
             for g in glob:
@@ -501,6 +540,146 @@ class Compiler:
         self.final = True
         self.i_pass()
 
+    def all_fns(self):
+        """Top-level functions, then every class's methods."""
+        return list(self.fns.values()) + [m for c in self.classes.values() for m in c.methods.values()]
+
+    def setup_class(self, s):
+        """Checks that a class is one Flint compiles exactly and records its fields, constants and methods.
+        Anything else (inheritance, properties, other dunders, attributes set outside __init__, ...) is
+        a FlintError, so the program runs in CPython."""
+        if not s.name.isascii():
+            raise FlintError(s, "non-ASCII class names are not in native Flint yet")
+        if s.keywords or any(not (isinstance(b, ast.Name) and b.id == "object") for b in s.bases):
+            raise FlintError(s, "class inheritance is not in Flint v0")
+        dataclass = False
+        for d in s.decorator_list:
+            dc = d.func if isinstance(d, ast.Call) else d
+            if self.canonical(dc) != "dataclasses.dataclass":
+                raise FlintError(d, "the only class decorator in Flint v0 is @dataclass")
+            if isinstance(d, ast.Call) and (d.args or d.keywords):
+                raise FlintError(d, "@dataclass(...) with options is not in Flint v0")
+            dataclass = True
+        if dataclass:  # STAGED
+            raise FlintError(s, "@dataclass is not in Flint v0 yet")
+        c = Cls(s, dataclass)
+        defaults = {}
+        for b in s.body:
+            if isinstance(b, ast.Pass) or (isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant)
+                                           and isinstance(b.value.value, str)):
+                continue
+            if isinstance(b, ast.FunctionDef):
+                self.add_method(c, b)
+            elif isinstance(b, ast.Assign) and len(b.targets) == 1 and isinstance(b.targets[0], ast.Name):
+                self.add_const(c, b.targets[0].id, b.value, b)
+            elif isinstance(b, ast.AnnAssign) and isinstance(b.target, ast.Name) and b.simple:
+                name = b.target.id
+                if not dataclass:
+                    if b.value is not None:
+                        self.add_const(c, name, b.value, b)
+                    continue  # an annotation alone makes no attribute
+                ann = b.annotation
+                if any(isinstance(x, (ast.Name, ast.Attribute)) and getattr(x, "id", getattr(x, "attr", None))
+                       in ("ClassVar", "InitVar", "KW_ONLY") for x in ast.walk(ann)):
+                    raise FlintError(b, "ClassVar, InitVar and KW_ONLY fields are not in Flint v0")
+                if name in c.fields or name.startswith("__"):
+                    raise FlintError(b, f"field {name} is not in Flint v0")
+                if b.value is not None and not literal(b.value):
+                    raise FlintError(b.value, "a dataclass field default must be a literal in Flint v0",
+                                     "field(default_factory=...) is not in Flint v0 yet")
+                if b.value is None and defaults:
+                    raise FlintError(b, f"non-default argument '{name}' follows default argument")
+                if b.value is not None:
+                    defaults[name] = b.value
+                c.fields[name] = (TV(), ann)
+            else:
+                raise FlintError(b, "this statement in a class body is not in Flint v0")
+        if dataclass:
+            if "__init__" in c.methods:
+                raise FlintError(c.methods["__init__"].node, "a dataclass with its own __init__ is not in Flint v0")
+            if "self" in c.fields:
+                raise FlintError(s, "a dataclass field named self is not in Flint v0")
+            src = "def __init__(self" + "".join(f", {f}" for f in c.fields) + "):\n" + \
+                "".join(f"    self.{f} = {f}\n" for f in c.fields) + ("    pass\n" if not c.fields else "")
+            init = ast.parse(src).body[0]
+            for x in ast.walk(init):
+                if "lineno" in x._attributes:
+                    x.lineno, x.col_offset, x.end_lineno, x.end_col_offset = s.lineno, s.col_offset, s.lineno, s.col_offset
+            for a, (f, (_, ann)) in zip(init.args.args[1:], c.fields.items()):
+                a.annotation = ann
+            init.args.defaults = list(defaults.values())
+            c.methods["__init__"] = Fn(init, c.name)
+            c.fields = {f: tv for f, (tv, _) in c.fields.items()}
+        else:
+            c.fields = {f: TV() for f in self.init_fields(c)}
+        for name in c.fields:
+            if name in c.methods or name in c.consts:
+                raise FlintError(s, f"{name} is both an attribute and a class attribute or method")
+        return c
+
+    def add_method(self, c, b):
+        a = b.args
+        if b.decorator_list:
+            raise FlintError(b, "decorated methods (@property, @staticmethod, ...) are not in Flint v0")
+        if a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or not a.args:
+            raise FlintError(b, f"method {b.name} needs self and plain parameters in Flint v0")
+        if b.name.startswith("__") and b.name not in ("__init__",) or \
+                (b.name == "__eq__" and not c.dataclass):
+            raise FlintError(b, f"method {b.name} is not in Flint v0")
+        if b.name == "__eq__":
+            raise FlintError(b, "a dataclass with its own __eq__ is not in Flint v0")
+        if b.name in c.methods or b.name in c.consts:
+            raise FlintError(b, f"{c.name}.{b.name} is defined twice")
+        if b.name in ("__repr__", "__str__") and len(a.args) != 1 or b.name == "__lt__" and len(a.args) != 2:
+            raise FlintError(b, f"{b.name} takes the wrong number of parameters")
+        c.methods[b.name] = Fn(b, c.name)
+
+    def add_const(self, c, name, value, node):
+        if name.startswith("__") or name in c.consts or name in c.methods:
+            raise FlintError(node, f"class attribute {name} is not in Flint v0")
+        if not literal(value):
+            raise FlintError(value, "a class attribute must be a literal in Flint v0",
+                             "set it on self in __init__, or make it a module constant")
+        c.consts[name] = value
+
+    def init_fields(self, c):
+        """The attributes a plain class's __init__ sets: every assignment to self.X at its top level.
+        Any other self.X store, or a use of self before all of them are set (a method call, a read of
+        an attribute not set yet, an early return), would let code meet a missing attribute: CPython."""
+        init = c.methods.get("__init__")
+        if init is None:
+            return []
+        me = init.node.args.args[0].arg
+        fields, at = [], []  # the fields, and for each top-level statement the fields it sets
+        for st in init.node.body:
+            mine = []
+            for t in (st.targets if isinstance(st, ast.Assign) else [st.target] if isinstance(st, ast.AnnAssign) else []):
+                for x in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t]):
+                    if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == me:
+                        mine.append(x.attr)
+            at.append(mine)
+            fields += [f for f in mine if f not in fields]
+        for x in ast.walk(init.node):
+            if isinstance(x, ast.Attribute) and isinstance(x.ctx, (ast.Store, ast.Del)) and \
+                    isinstance(x.value, ast.Name) and x.value.id == me and x.attr not in fields:
+                raise FlintError(x, f"{c.name}.__init__ sets {x.attr} only on some paths")
+        last = max((i for i, m in enumerate(at) if m), default=-1)
+        done = set()
+        for i, st in enumerate(init.node.body[:last + 1]):
+            parents = {id(ch): p for p in ast.walk(st) for ch in ast.iter_child_nodes(p)}
+            aug = {id(x.target) for x in ast.walk(st) if isinstance(x, ast.AugAssign)}  # += reads first
+            for x in ast.walk(st):
+                if isinstance(x, ast.Return):
+                    raise FlintError(x, f"{c.name}.__init__ returns before it sets every attribute")
+                if isinstance(x, ast.Name) and x.id == me:
+                    p = parents.get(id(x))
+                    ok = isinstance(p, ast.Attribute) and ((isinstance(p.ctx, ast.Store) and id(p) not in aug)
+                                                           or p.attr in done or p.attr in c.consts)
+                    if not ok:
+                        raise FlintError(x, f"{c.name}.__init__ uses {me} before it sets every attribute")
+            done.update(at[i])
+        return fields
+
     def settle_empty(self):
         """Items of containers that never receive one (`sum([])`, `for w in []`) have no type after inference.
         No value of that type ever exists, so they become ints (as the C++ already defaults), and inference
@@ -527,7 +706,10 @@ class Compiler:
         self.cur = None
         for s in self.main_body:
             self.i_stmt(s)
-        for fn in self.fns.values():
+        for c in self.classes.values():
+            for v in c.consts.values():
+                self.ex(v)
+        for fn in self.all_fns():
             if fn.called:
                 self.cur = fn
                 defaults = fn.node.args.defaults
@@ -539,9 +721,11 @@ class Compiler:
 
     def snapshot(self):
         tvs = list(self.nt.values()) + [tv for tv, _ in self.globals.values()]
-        for fn in self.fns.values():
+        for fn in self.all_fns():
             tvs += [fn.ret] + list(fn.ptv.values()) + [tv for tv, _ in fn.locals.values()]
-        return [show(tv) for tv in tvs] + [(fn.called, fn.returns_value) for fn in self.fns.values()]
+        for c in self.classes.values():
+            tvs += list(c.fields.values())
+        return [show(tv) for tv in tvs] + [(fn.called, fn.returns_value) for fn in self.all_fns()]
 
     def flow(self, dst, src, node):
         """A value of type `src` is stored where `dst` lives (assignment, argument, return, list element...).
@@ -583,9 +767,9 @@ class Compiler:
     def infer_with_exports(self, tree, exports):
         orig = Fn.__init__
 
-        def init(fn, node):
-            orig(fn, node)
-            if node.name in exports:
+        def init(fn, node, cls=None):
+            orig(fn, node, cls)
+            if cls is None and node.name in exports:
                 fn.called = True
         Fn.__init__ = init
         try:
@@ -606,6 +790,8 @@ class Compiler:
                 return mk("dict", TV(), TV())
             if a.id in ("set", "Set"):
                 return mk("set", TV())
+            if a.id in self.classes:
+                return mk(f"obj:{a.id}")
         if isinstance(a, ast.Constant) and a.value is None:
             return mk("none")
         if isinstance(a, ast.Subscript):
@@ -732,6 +918,10 @@ class Compiler:
                 self.need(t, "the value being unpacked")
             else:
                 raise FlintError(t, f"cannot unpack a {show(v)}")
+        elif isinstance(t, ast.Attribute) and (kind(self.ex(t.value)) or "").startswith("obj:"):
+            self.flow(self.i_attr(t, self.classes[kind(self.ex(t.value))[4:]]), v, t)
+        elif isinstance(t, ast.Attribute) and kind(self.ex(t.value)) is None:
+            self.need(t, f"the object whose .{t.attr} is set")
         elif isinstance(t, ast.Attribute) and kind(self.ex(t.value)) == "py":
             pass
         elif isinstance(t, ast.Subscript) and kind(self.ex(t.value)) == "py":
@@ -811,6 +1001,8 @@ class Compiler:
                 return mk("int")
             if c and c.startswith("string."):
                 return mk("str")
+            if n.id in self.classes:
+                raise FlintError(n, f"{n.id} is a class; Flint v0 only creates instances of it with {n.id}(...)")
             if n.id in self.fns or self.known.get(n.id) == "a function":
                 raise FlintError(n, f"{n.id} is a function; Flint v0 only calls functions, it does not pass them around")
             if n.id in self.known:
@@ -818,6 +1010,12 @@ class Compiler:
                                     "globals, and tuples of them, reach native code")
             raise FlintError(n, f"name {n.id} is not defined")
         if isinstance(n, ast.Attribute):
+            if isinstance(n.value, ast.Name) and n.value.id in self.classes and self.lookup(n.value.id, n.value) is None:
+                cls = self.classes[n.value.id]
+                if n.attr not in cls.consts or not isinstance(n.ctx, ast.Load):
+                    raise FlintError(n, f"{cls.name}.{n.attr} is not in Flint v0")
+                self.attrk[id(n)] = ("const", cls.name)
+                return self.ex(cls.consts[n.attr])
             c = self.canonical(n)
             if c in ("sys.stdin",):
                 return mk("stdin")
@@ -839,6 +1037,10 @@ class Compiler:
                 return mk("str")
             if c is None and kind(self.ex(n.value)) == "py":
                 return mk("py")
+            if c is None and (kind(self.ex(n.value)) or "").startswith("obj:"):
+                return self.i_attr(n, self.classes[kind(self.ex(n.value))[4:]])
+            if c is None and kind(self.ex(n.value)) is None:
+                return self.need(n, f"the object whose .{n.attr} is used")
             raise FlintError(n, f"attribute .{n.attr} is not supported here")
         if isinstance(n, ast.BinOp):
             return self.binop_type(n, n.op, self.ex(n.left), self.ex(n.right))
@@ -971,6 +1173,41 @@ class Compiler:
             if isinstance(n, t):
                 raise FlintError(n, msg, fix)
         raise FlintError(n, f"{type(n).__name__} expressions are not in Flint v0")
+
+    def i_attr(self, n, cls):
+        """The type of obj.attr for an instance of cls: a field, or a class constant (read only)."""
+        if n.attr in cls.fields:
+            self.attrk[id(n)] = ("field", cls.name)
+            return cls.fields[n.attr]
+        if n.attr in cls.consts and isinstance(n.ctx, ast.Load):
+            self.attrk[id(n)] = ("const", cls.name)
+            return self.ex(cls.consts[n.attr])
+        if n.attr in cls.methods:
+            raise FlintError(n, f"method {cls.name}.{n.attr} used as a value is not in Flint v0", "call it")
+        if not isinstance(n.ctx, ast.Load):
+            raise FlintError(n, f"{cls.name}.__init__ does not set {n.attr}; Flint v0 attributes are the ones it sets")
+        raise FlintError(n, f"'{cls.name}' object has no attribute '{n.attr}'")
+
+    def i_new(self, n, cls, kw):
+        """Cls(args): a new instance, with __init__ run on it."""
+        t = mk(f"obj:{cls.name}")
+        self.ck[id(n)] = ("new", cls.name)
+        # Python calls these on its own (print, sorted, <): they are inferred once instances exist.
+        for name in ("__repr__", "__str__", "__lt__"):
+            m = cls.methods.get(name)
+            if m is not None:
+                m.called = True
+                for p in m.params:
+                    self.flow(m.ptv[p], t, m.node)
+        init = cls.methods.get("__init__")
+        if init is None:
+            if n.args or kw:
+                raise FlintError(n, f"{cls.name}() takes no arguments")
+            return t
+        r = self.i_user(n, init, kw, bound=t)
+        if init.returns_value:
+            raise FlintError(init.node, "__init__ should return None")
+        return t
 
     def i_pykey(self, key):
         for e in (key.elts if isinstance(key, ast.Tuple) else [key]):
@@ -1135,7 +1372,10 @@ class Compiler:
         if None in kw:
             raise FlintError(n, "**kwargs is not in Flint v0")
         if isinstance(f, ast.Name) and f.id in self.fns and self.lookup(f.id, f) is None:
+            self.ck[id(n)] = ("user", f.id)
             return self.i_user(n, self.fns[f.id], kw)
+        if isinstance(f, ast.Name) and f.id in self.classes and self.lookup(f.id, f) is None:
+            return self.i_new(n, self.classes[f.id], kw)
         c = self.canonical(f)
         if c is not None and c not in MODULES:
             check_args(n, c, c)
@@ -1151,6 +1391,14 @@ class Compiler:
             k = kind(recv)
             if k == "py":
                 return self.i_pycall(n, kw)
+            if k is not None and k.startswith("obj:"):
+                cls = self.classes[k[4:]]
+                m = cls.methods.get(f.attr)
+                if m is None or f.attr.startswith("__"):
+                    raise FlintError(n, f"{cls.name}.{f.attr}() is not in Flint v0" if m else
+                                     f"'{cls.name}' object has no method '{f.attr}'")
+                self.ck[id(n)] = ("meth", cls.name, f.attr)
+                return self.i_user(n, m, kw, bound=recv)
             if k is None:
                 for a in n.args:
                     if not isinstance(a, ast.Lambda):
@@ -1173,20 +1421,23 @@ class Compiler:
             self.ex(v)
         return mk("py")
 
-    def i_user(self, n, fn, kw):
+    def i_user(self, n, fn, kw, bound=None):
+        """A call of a top-level function, or of a method with `bound` the type of its object."""
         fn.called = True
-        self.ck[id(n)] = ("user", fn.name)
         args = list(n.args)
-        if len(args) > len(fn.params):
-            raise FlintError(n, f"{fn.name}() takes {len(fn.params)} arguments")
-        for a, p in zip(args, fn.params):
+        params = fn.params if bound is None else fn.params[1:]
+        if bound is not None:
+            self.flow(fn.ptv[fn.params[0]], bound, n)
+        if len(args) > len(params):
+            raise FlintError(n, f"{fn.name}() takes {len(params)} arguments")
+        for a, p in zip(args, params):
             self.flow(fn.ptv[p], self.ex(a), a)
         for k, v in kw.items():
-            if k not in fn.ptv:
-                raise FlintError(n, f"{fn.name}() has no parameter {k}")
+            if k not in params or k in [p for p, _ in zip(params, args)]:
+                raise FlintError(n, f"{fn.name}() has no parameter {k}, or it is given twice")
             self.flow(fn.ptv[k], self.ex(v), v)
         given = len(args) + len(kw)
-        if given < len(fn.params) - len(fn.node.args.defaults):
+        if given < len(params) - len(fn.node.args.defaults):
             raise FlintError(n, f"{fn.name}() is missing arguments")
         return fn.ret if fn.returns_value or kind(fn.ret) is not None else (mk("none") if self.final else fn.ret)
 
@@ -1215,6 +1466,10 @@ class Compiler:
     def i_builtin(self, n, c, args, kw):
         A = lambda i: self.ex(args[i])  # noqa: E731
         nargs = len(args)
+        if self.final and (c in NUMBER_BUILTINS or c.startswith("math.")):
+            for a in args:
+                if self.has_obj(self.ex(a)):
+                    raise FlintError(n, f"{c}() of a {show(self.ex(a))} is not in Flint v0")
         if c == "print":
             for a in args:
                 self.ex(a)
@@ -1230,7 +1485,7 @@ class Compiler:
                 self.i_iter(args[0])
             elif kind(A(0)) is None:
                 self.need(n, "the value given to len()")  # e.g. `for w in []: len(w)`
-            elif kind(A(0)) in NUMK:
+            elif kind(A(0)) in NUMK or kind(A(0)).startswith("obj:"):
                 raise FlintError(n, f"len() of a {show(A(0))} is a TypeError in Python")
             return mk("int")
         if c == "range":
@@ -1265,6 +1520,8 @@ class Compiler:
             self.i_key(kw, el)
             if c == "sum" and nargs > 1:
                 self.ex(args[1])
+            if c == "sum" and el is not None and self.has_obj(el):
+                raise FlintError(n, f"sum() of {show(el)} items is not in Flint v0")
             if el is None:
                 return None
             if c in ("sorted", "list", "reversed"):
@@ -1681,12 +1938,14 @@ class Compiler:
         if k == "list":
             return f"List<{self.ct(t.a[0])}>"
         if k == "set":
+            self.hashable(t.a[0])
             return f"Set<{self.ct(t.a[0])}>"
         if k == "deque":
             return f"Deque<{self.ct(t.a[0])}>"
         if k == "iter":
             return f"Iter<{self.ct(t.a[0])}>"
         if k == "dict":
+            self.hashable(t.a[0])
             return f"Dict<{self.ct(t.a[0])}, {self.ct(t.a[1])}>"
         if k == "tuple":
             return "std::tuple<" + ", ".join(self.ct(x) for x in t.a) + ">"
@@ -1696,7 +1955,20 @@ class Compiler:
             return "void"
         if k == "py":
             return "Py"
+        if k.startswith("obj:"):
+            return f"O_{k[4:]}"
         return "i64"
+
+    def has_obj(self, tv):
+        t = find(tv).t
+        return t is not None and (t.k.startswith("obj:") or any(self.has_obj(a) for a in t.a))
+
+    def hashable(self, tv):
+        """Objects as dict keys or set items: a dataclass is unhashable and a plain object hashes by its
+        address, which sets iterate in; neither is native yet, so that code runs in CPython."""
+        if self.has_obj(tv):
+            raise FlintError(self.cur.node if self.cur else None,
+                             f"objects in a dict key or a set ({show(tv)}) are not in Flint v0")
 
     def t(self, n):
         return self.nt[id(n)]
@@ -1748,7 +2020,7 @@ class Compiler:
                             if item.optional_vars is not None:
                                 bad.update(names(scope, item.optional_vars))
         walk(None, self.main_body)
-        for fn in self.fns.values():
+        for fn in self.all_fns():
             if fn.called:
                 bad.update((fn.name, f"v_{p}") for p in fn.params)
                 walk(fn.name, fn.node.body)
@@ -1774,6 +2046,8 @@ class Compiler:
                     if calls is not None and e.id in fn_names:
                         calls.append(frozenset(da))  # a user function may run here
                     return
+                if calls is not None and isinstance(e, ast.Call) and self.ck.get(id(e), ("",))[0] in ("meth", "new"):
+                    calls.append(frozenset(da))  # a method (or __init__) may run here
                 if isinstance(e, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
                     sh = set(shadow)
                     for g in e.generators:
@@ -1848,14 +2122,16 @@ class Compiler:
         calls = []
         walk(self.main_body, set(self.globals), None, calls)
         safe = frozenset.intersection(*calls) if calls else frozenset(self.globals)  # bound wherever a function may run
-        for fn in self.fns.values():
+        for fn in self.all_fns():
             if not fn.called:
                 continue
             local = {n for n in fn.locals if n not in fn.params}
             walk(fn.node.body, local, fn.name, None)
+            # print(), sorted() and < run __repr__, __str__ and __lt__ with no call in sight: no global is safe there
+            fsafe = frozenset() if fn.cls and fn.node.name.startswith("__") else safe
             for x in ast.walk(fn.node):  # globals the function reads
                 if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id not in fn.locals \
-                        and x.id in self.globals and x.id not in safe and self.bind.get(id(x), "").startswith("gv_"):
+                        and x.id in self.globals and x.id not in fsafe and self.bind.get(id(x), "").startswith("gv_"):
                     self.ub_reads.add(id(x))
                     self.ub_vars.add((None, self.bind[id(x)]))
         self.ub_vars.discard((None, None))
@@ -1873,6 +2149,8 @@ class Compiler:
             out.append(f'static Py& pm_{local}() {{ static Py* m = new Py(py_import("{mod}")); return *m; }}')
         for local, (mod, attr) in self.pyfrom.items():
             out.append(f'static Py& pf_{local}() {{ static Py* f = new Py(py_attr(py_import("{mod}"), "{attr}")); return *f; }}')
+        called = [fn for fn in self.all_fns() if fn.called]
+        self.g_class_decls(out)
         for name, (tv, cname) in self.globals.items():
             if kind(tv) == "none":
                 continue
@@ -1880,10 +2158,10 @@ class Compiler:
             if (None, cname) in self.ub_vars:
                 out.append(f"static bool ub_{cname} = false;")
         out.append("")
-        called = [fn for fn in self.fns.values() if fn.called]
         for fn in called:
             out.append(self.signature(fn) + ";")
         out.append("")
+        self.g_class_defs(out)
         for fn in called:
             self.cur = fn
             out.append(self.signature(fn) + " {")
@@ -1966,7 +2244,71 @@ class Compiler:
     def signature(self, fn):
         ret = self.ct(fn.ret) if fn.returns_value else "void"
         ps = ", ".join(f"{self.ct(fn.ptv[p])} v_{p}" for p in fn.params)
-        return f"static {ret} f_{fn.name}({ps})"
+        return f"static {ret} {fn.cname}({ps})"
+
+    # ----- codegen: classes
+
+    def g_class_decls(self, out):
+        """Each class is a struct of its fields behind an Obj handle; its operators are declared here
+        and defined (g_class_defs) once the methods they call are declared."""
+        # Internal linkage throughout: extension modules loaded into one process must not share these.
+        for c in self.classes.values():
+            out.append(f"namespace {{ struct C_{c.name}; }} using O_{c.name} = Obj<C_{c.name}>;")
+        for c in self.classes.values():
+            out.append(f"namespace {{ struct C_{c.name} {{ " +
+                       " ".join(f"{self.ct(tv)} a_{f}{{}};" for f, tv in c.fields.items()) + " }; }")
+        for c in self.classes.values():
+            o = f"const O_{c.name}&"
+            out.append(" ".join(f"static bool operator{op}({o}, {o});" for op in ("==", "!=", "<", ">", "<=", ">=")) +
+                       f" static void put(std::string&, {o}); static void putr(std::string&, {o});")
+
+    def g_class_defs(self, out):
+        for c in self.classes.values():
+            o, n = f"const O_{c.name}&", c.name
+            if c.dataclass:  # Python 3.13: identity, then each field's ==; before, a tuple of the fields (see dc_eq)
+                terms = "".join(f" && dc_eq<{self.ct(tv)}>(a->a_{f}, b->a_{f})" for f, tv in c.fields.items())
+                out.append(f"static bool operator==({o} a, {o} b) {{ return same(a, b) || (true{terms}); }}")
+            else:
+                out.append(f"static bool operator==({o} a, {o} b) {{ return same(a, b); }}")
+            out.append(f"static bool operator!=({o} a, {o} b) {{ return !(a == b); }}")
+            lt = c.methods.get("__lt__")
+            if lt is not None and lt.called:
+                out.append(f"static bool operator<({o} a, {o} b) {{ return truthy({lt.cname}(a, b)); }}")
+                out.append(f"static bool operator>({o} a, {o} b) {{ return truthy({lt.cname}(b, a)); }}")  # reflected
+            for op in (("<=", ">=") if lt is not None and lt.called else ("<", ">", "<=", ">=")):
+                out.append(f'static bool operator{op}({o}, {o}) {{ no_order("{op}", "{n}"); }}')
+            r, st = c.methods.get("__repr__"), c.methods.get("__str__")
+            for m in (r, st):
+                if m is not None and m.called and kind(m.ret) != "str":
+                    raise FlintError(m.node, f"{m.name} must return a str")
+            if r is not None and r.called:
+                out.append(f"static void putr(std::string& o, {o} x) {{ put(o, {r.cname}(x)); }}")
+            elif c.dataclass:
+                parts = ' o += ", "; '.join(f'o += "{f}="; putr(o, ({self.ct(tv)})x->a_{f});'
+                                            for f, tv in c.fields.items())
+                out.append(f'static void putr(std::string& o, {o} x) {{ ReprGuard g(x.b); if (g.busy) {{ o += "..."; return; }} '
+                           f'o += "{n}("; {parts} o += ")"; }}')
+            else:  # the default repr shows an address: only CPython prints that
+                out.append(f'static void putr(std::string&, {o}) {{ beyond_native("printing an object with no __repr__"); }}')
+            if st is not None and st.called:
+                out.append(f"static void put(std::string& o, {o} x) {{ put(o, {st.cname}(x)); }}")
+            else:
+                out.append(f"static void put(std::string& o, {o} x) {{ putr(o, x); }}")
+        out.append("")
+
+    def printable(self, node, tv, rep=False):
+        """str() or repr() of a value holding objects: an object Python would print as
+        <__main__.X object at 0x...> keeps that code in CPython."""
+        t = find(tv).t
+        if t is None:
+            return
+        if t.k.startswith("obj:"):
+            c = self.classes[t.k[4:]]
+            if not (c.dataclass or "__repr__" in c.methods or (not rep and "__str__" in c.methods)):
+                raise FlintError(node, f"printing a {c.name} with no __repr__ shows its address; that runs in CPython")
+            return
+        for a in t.a:
+            self.printable(node, a, True)
 
     def g_block(self, stmts, out, d):
         for s in stmts:
@@ -2081,6 +2423,8 @@ class Compiler:
             out.append(f"{ind}{self.bind[id(t)]} = {code};")
             if self.ub_flag(self.bind[id(t)]):
                 out.append(f"{ind}{self.ub_flag(self.bind[id(t)])} = true;")
+        elif isinstance(t, ast.Attribute) and id(t) in self.attrk:
+            out.append(f"{ind}({self.g(t.value)})->a_{t.attr} = {code};")  # C++17: the value is computed first
         elif isinstance(t, ast.Attribute):
             out.append(f'{ind}py_setattr({self.g(t.value)}, "{t.attr}", {code});')
         elif isinstance(t, ast.Subscript) and kind(self.t(t.value)) == "py":
@@ -2107,10 +2451,19 @@ class Compiler:
         ind = "  " * d
         tk = kind(self.t(s.target))
         v = self.g(s.value)
+        post = ""
         if isinstance(s.target, ast.Name):
             lhs, pre = self.bind[id(s.target)], ""
             if id(s.target) in self.ub_reads:
                 out.append(f'{ind}if (!ub_{lhs}) unbound("{s.target.id}", {"false" if lhs.startswith("gv_") else "true"});')
+        elif isinstance(s.target, ast.Attribute):
+            if self.attrk.get(id(s.target), ("",))[0] != "field":
+                raise FlintError(s, f"+= on .{s.target.attr} is not in Flint v0")
+            # Python: the object, then its attribute's value, then the right side, then the store. The
+            # handle keeps the object alive even if the right side drops every other reference to it.
+            h, ref = self.fresh("_h"), self.fresh("_r")
+            pre = f"auto {h} = {self.g(s.target.value)}; auto& {ref} = {h}->a_{s.target.attr}; auto _o = {ref}; "
+            lhs, post = "_o", f" {ref} = _o;"
         else:
             ref = self.fresh("_r")
             how = ".aug({})" if kind(self.t(s.target.value)) == "dict" else "[{}]"  # d[k] += v reads d[k] first
@@ -2160,7 +2513,7 @@ class Compiler:
             body = f"{lhs} = f_pow({lhs}, (double)({v}));" if tk == "float" else f"{lhs} = ipow({lhs}, {v});"
         else:
             raise FlintError(s, "unsupported augmented assignment")
-        out.append(f"{ind}{{ {pre}{body} }}" if pre else f"{ind}{body}")
+        out.append(f"{ind}{{ {pre}{body}{post} }}" if pre else f"{ind}{body}")
 
     # ----- codegen: loops
 
@@ -2459,6 +2812,14 @@ class Compiler:
                     return f'(ub_{c} || unbound("{n.id}", {"false" if c.startswith("gv_") else "true"}), {c})'
                 return self.bind[id(n)]
             return self.g_const_name(self.canonical(n), n)
+        if isinstance(n, ast.Attribute) and id(n) in self.attrk:
+            how, cname = self.attrk[id(n)]
+            if how == "field":
+                return f"({self.g(n.value)})->a_{n.attr}"
+            const = self.g(self.classes[cname].consts[n.attr])
+            if isinstance(n.value, ast.Name):
+                return const
+            return f"((void)({self.g(n.value)}), {const})"  # obj().K still evaluates obj()
         if isinstance(n, ast.Attribute):
             if kind(tv) == "py" and self.canonical(n) is None:
                 return f'py_attr({self.g(n.value)}, "{n.attr}")'
@@ -2589,6 +2950,8 @@ class Compiler:
             return f"py_bin(P_{names[type(op)]}, {a}, {b})"
         if ka == "str" and isinstance(op, ast.Mod):
             vals = n.right.elts if isinstance(n.right, ast.Tuple) else [n.right]
+            for v in vals:
+                self.printable(v, self.t(v))
             return f"pct({a}, {', '.join(self.g(v) for v in vals)})"
         if isinstance(op, ast.Add):
             if ka == "str":
@@ -2717,6 +3080,27 @@ class Compiler:
             else:
                 code = f"contains({b}, {a})"
             return f"(!{code})" if isinstance(op, ast.NotIn) else code
+        kl, kr = kind(self.t(l)), kind(self.t(r))
+        objs = [k for k in (kl, kr) if k and k.startswith("obj:")]
+        if isinstance(op, (ast.Is, ast.IsNot)) and len(objs) == 2 and kl == kr:
+            return f"({'' if isinstance(op, ast.Is) else '!'}same({a}, {b}))"
+        if objs and (kl != kr or isinstance(op, (ast.Is, ast.IsNot))) and \
+                isinstance(op, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)) and len(objs) == 2:
+            # objects of two classes are never equal, nor the same object
+            return f"((void)({a}), (void)({b}), {'false' if isinstance(op, (ast.Eq, ast.Is)) else 'true'})"
+        if objs and (kl != kr or not isinstance(op, (ast.Eq, ast.NotEq))):
+            c = self.classes[objs[0][4:]]
+            sym = {ast.Lt: "<", ast.Gt: ">", ast.LtE: "<=", ast.GtE: ">="}.get(type(op))
+            lt = c.methods.get("__lt__")
+            if kl != kr or sym is None:
+                raise FlintError(l, f"this comparison of a {show(self.t(l))} and a {show(self.t(r))} is not in Flint v0")
+            if lt is not None and sym in ("<", ">"):
+                if kind(lt.ret) != "bool":
+                    raise FlintError(lt.node, "__lt__ that returns something other than a bool is not in Flint v0")
+                x, y = self.fresh("_l"), self.fresh("_r")
+                first, second = (x, y) if sym == "<" else (y, x)  # a > b is b.__lt__(a)
+                return f"([&]() {{ auto {x} = {a}; auto {y} = {b}; return {lt.cname}({first}, {second}); }}())"
+            return f'([&]() -> bool {{ (void)({a}); (void)({b}); no_order("{sym}", "{c.name}"); }}())'
         if isinstance(op, (ast.Is, ast.IsNot)):
             raise FlintError(l, "is / is not are not in Flint v0", "compare with == or check a length")
         ops = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -2754,11 +3138,15 @@ class Compiler:
                 parts.append(f"put(_s, {cstr(v.value)});")
             elif isinstance(v, ast.FormattedValue):
                 x = self.g(v.value)
+                self.printable(v, self.t(v.value), v.conversion == ord("r"))
                 if v.conversion == ord("r"):
                     x = f"repr({x})"
                 spec = ""
                 if v.format_spec is not None:
                     spec = "".join(p.value for p in v.format_spec.values)
+                if spec and v.conversion == -1 and self.has_obj(self.t(v.value)) and \
+                        (kind(self.t(v.value)) or "").startswith("obj:"):
+                    raise FlintError(v, "a format spec on an object is not in Flint v0")
                 if spec:
                     parts.append(f'fmt(_s, {x}, "{spec}");')
                 else:
@@ -2857,12 +3245,25 @@ class Compiler:
         args = n.args
         if tag is None:
             raise FlintError(n, "internal: call was not typed")
-        if tag[0] == "user":
-            fn = self.fns[tag[1]]
+        if tag[0] in ("user", "meth", "new"):
+            if tag[0] == "user":
+                fn, bound = self.fns[tag[1]], None
+            elif tag[0] == "meth":
+                fn, bound = self.classes[tag[1]].methods[tag[2]], n.func.value
+            else:
+                fn, bound = self.classes[tag[1]].methods.get("__init__"), None
+                if fn is None:
+                    return f"O_{tag[1]}::make()"
+            params = fn.params if tag[0] == "user" else fn.params[1:]
             # Sequence the arguments in source order: C++ argument evaluation order is
             # unspecified, and g++ runs them right to left where Python runs left to right.
+            # A method's object comes first; a new object is made once its arguments are computed.
             decls, vals = [], {}
-            for a, p in zip(args, fn.params):
+            if bound is not None:
+                v = self.fresh("_a")
+                decls.append(f"{self.ct(fn.ptv[fn.params[0]])} {v} = {self.g(bound)};")
+                vals[fn.params[0]] = v
+            for a, p in zip(args, params):
                 v = self.fresh("_a")
                 decls.append(f"{self.ct(fn.ptv[p])} {v} = {self.g(a)};")
                 vals[p] = v
@@ -2874,7 +3275,13 @@ class Compiler:
             for p, dflt in zip(fn.params[len(fn.params) - len(defaults):], defaults):
                 if p not in vals:
                     vals[p] = self.g(dflt)
-            call = f"f_{fn.name}({', '.join(f'({self.ct(fn.ptv[p])})({vals[p]})' for p in fn.params)})"
+            if tag[0] == "new":
+                o = self.fresh("_o")
+                decls.append(f"auto {o} = O_{tag[1]}::make();")
+                vals[fn.params[0]] = o
+            call = f"{fn.cname}({', '.join(f'({self.ct(fn.ptv[p])})({vals[p]})' for p in fn.params)})"
+            if tag[0] == "new":
+                return f"([&]() {{ {' '.join(decls)} {call}; return {o}; }}())"
             if not decls:
                 return call
             return f"([&]() {{ {' '.join(decls)} return {call}; }}())"
@@ -2911,6 +3318,7 @@ class Compiler:
             # list printed beside a call that mutates it still shows the final state.
             decls, vals = [], []
             for a in args:
+                self.printable(a, self.t(a))
                 v = self.fresh("_p")
                 decls.append(f"auto {v} = {self.g(a)};")
                 vals.append(v)
@@ -3004,8 +3412,11 @@ class Compiler:
                 return "0.0"
             return f"parse_float({G(0)})" if kind(self.t(args[0])) in ("str", "bytes") else f"(double)({G(0)})"
         if c == "str":
+            if args:
+                self.printable(args[0], self.t(args[0]))
             return f"to_str({G(0)})" if args else cstr("")
         if c == "repr":
+            self.printable(args[0], self.t(args[0]), True)
             return f"repr({G(0)})"
         if c == "bool":
             return f"truthy({G(0)})" if args else "false"
@@ -3128,6 +3539,8 @@ class Compiler:
     def g_reduce(self, n, c, args, kw):
         tv = self.t(n)
         ct = self.ct(tv)
+        if c in ("min", "max") and len(args) >= 2 and self.has_obj(tv):  # the operator CPython uses: < or >
+            return f"l_{c}(List<{ct}>{{{', '.join(f'({ct})({self.g(a)})' for a in args)}}})"
         if c in ("min", "max") and len(args) >= 2:
             fn = "std::min" if c == "min" else "std::max"
             return f"{fn}<{ct}>({{{', '.join(f'({ct})({self.g(a)})' for a in args)}}})"
@@ -3276,12 +3689,16 @@ class Compiler:
                 field = s[i + 1:j]
                 name, _, spec = field.partition(":")
                 if name == "":
-                    x = self.g(args[auto])
+                    node = args[auto]
                     auto += 1
                 elif name.isdigit():
-                    x = self.g(args[int(name)])
+                    node = args[int(name)]
                 else:
-                    x = self.g(kw[name])
+                    node = kw[name]
+                x = self.g(node)
+                if spec and (kind(self.t(node)) or "").startswith("obj:"):
+                    raise FlintError(n, "a format spec on an object is not in Flint v0")
+                self.printable(n, self.t(node))
                 parts.append(f'fmt(_s, {x}, "{spec}");' if spec else f"put(_s, {x});")
                 i = j + 1
             else:

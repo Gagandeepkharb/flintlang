@@ -16,6 +16,7 @@
 #include <numeric>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <pthread.h>
@@ -65,6 +66,24 @@ template <class T> struct Rc {
   bool operator==(const Rc& o) const { return b == o.b; }
 };
 
+// A class instance: a counted handle to its fields, so assignment aliases and `is` compares
+// handles, as in Python. Objects can form cycles (a.friends.append(b)); those are never freed,
+// like everything else in a short-lived Flint program.
+template <class T> struct Obj {
+  struct Box { i64 rc; T val; };
+  Box* b = nullptr;
+  Obj() = default;
+  static Obj make() { Obj r; r.b = new Box{1, T()}; return r; }
+  Obj(const Obj& o) : b(o.b) { if (b) b->rc++; }
+  Obj(Obj&& o) noexcept : b(o.b) { o.b = nullptr; }
+  Obj& operator=(const Obj& o) { if (b != o.b) { if (o.b) o.b->rc++; release(); b = o.b; } return *this; }
+  Obj& operator=(Obj&& o) noexcept { if (this != &o) { release(); b = o.b; o.b = nullptr; } return *this; }
+  ~Obj() { release(); }
+  void release() { if (b && --b->rc == 0) delete b; b = nullptr; }
+  T* operator->() const { return &b->val; }
+};
+template <class T> bool same(const Obj<T>& a, const Obj<T>& b) { return a.b == b.b; }
+
 // ---------- output
 
 inline std::string g_out;
@@ -83,9 +102,10 @@ inline void flush_out() {
 }
 inline void maybe_flush() { if (g_out.size() > g_flush_at) flush_out(); }
 
+// A Python exception raised by native code: its type's name and str(exception).
+struct FlintRaise { const char* kind; std::string msg; };
 #ifdef FLINT_EXT
 // In an extension, errors become Python exceptions instead of ending the process.
-struct FlintRaise { const char* kind; std::string msg; };
 [[noreturn]] inline void die(const char* kind, const char* msg) { throw FlintRaise{kind, msg}; }
 [[noreturn]] inline void die(const char* kind, const std::string& msg) { throw FlintRaise{kind, msg}; }
 [[noreturn]] inline void sys_exit(i64 code = 0) { throw FlintRaise{"SystemExit", std::to_string(code)}; }
@@ -896,6 +916,7 @@ inline bool truthy(B8 x) { return x.x; }
 inline bool truthy(i64 x) { return x != 0; }
 inline bool truthy(double x) { return x != 0; }
 inline bool truthy(Str s) { return s.n > 0; }
+template <class T> bool truthy(const Obj<T>&) { return true; }  // no __bool__ or __len__: always true
 template <class T> bool truthy(const T& x) { return len(x) > 0; }
 
 inline bool contains(Str s, Str sub) {
@@ -1225,6 +1246,7 @@ template <class... Ts> bool has_zero(const std::tuple<Ts...>& t) { return std::a
 template <class T> bool has_zero(const List<T>& l) { bool z = false; for (auto& x : *l.v) z |= has_zero((T)x); return z; }  // all of it: a NaN anywhere
 template <class... Ts> struct EqDistinct<std::tuple<Ts...>> : std::bool_constant<(EqDistinct<Ts>::value || ...)> {};
 template <class T> struct EqDistinct<List<T>> : EqDistinct<T> {};
+template <class T> struct EqDistinct<Obj<T>> : std::true_type {};  // equal objects are still distinct: sort stably
 
 // ---------- str(), print and repr
 
@@ -1355,6 +1377,52 @@ inline Str to_str(Str s) { return s; }
 template <class T> Str repr(const T& x) { std::string o; putr(o, x); return mkstr(o); }
 template <class K> [[noreturn]] void key_error(const K& k) { std::string o; putr(o, k); die("KeyError", o.c_str()); }
 template <class D> D dflav(D d, uint8_t f) { d.d->flavor = f; return d; }
+
+// ---------- class instances: dataclass repr and ==, and tuples of objects in order
+
+// A dataclass repr that reaches its own object again prints "...", as reprlib.recursive_repr does.
+inline std::vector<const void*> g_repr_stack;
+struct ReprGuard {
+  bool busy;
+  explicit ReprGuard(const void* p) {
+    busy = std::find(g_repr_stack.begin(), g_repr_stack.end(), p) != g_repr_stack.end();
+    if (!busy) g_repr_stack.push_back(p);
+  }
+  ~ReprGuard() { if (!busy) g_repr_stack.pop_back(); }
+};
+// One field of a dataclass ==. Up to 3.12 the fields are compared as tuples, where the same float
+// object equals itself even if it is a NaN; native floats have no identity, so that case is CPython's.
+template <class T> bool dc_eq(const T& a, const T& b) {
+  if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Num>) {
+    if (g_py_minor <= 12 && a != a && b != b) beyond_native("comparing dataclasses whose fields hold NaN");
+  }
+  return a == b;
+}
+// a < b of objects whose class has no __lt__ (or <= and >=, which Flint never defines)
+[[noreturn]] inline void no_order(const char* op, const char* cls) {
+  die("TypeError", std::string("'") + op + "' not supported between instances of '" + cls + "' and '" + cls + "'");
+}
+template <class T> struct HasObj : std::false_type {};
+template <class T> struct HasObj<Obj<T>> : std::true_type {};
+template <class... Ts> struct HasObj<std::tuple<Ts...>> : std::bool_constant<(HasObj<Ts>::value || ...)> {};
+template <class T> struct HasObj<List<T>> : HasObj<T> {};
+// Python orders tuples by their first items that differ (by ==), compared with the operator itself.
+// C++'s tuple order asks < both ways, which is not the same when items are objects with a user __lt__.
+template <size_t I = 0, class... Ts, class F> bool t_order(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b, F op) {
+  if constexpr (I == sizeof...(Ts)) return op(0, 0);
+  else {
+    if (std::get<I>(a) == std::get<I>(b)) return t_order<I + 1>(a, b, op);
+    return op(std::get<I>(a), std::get<I>(b));
+  }
+}
+template <class... Ts> requires (HasObj<std::tuple<Ts...>>::value)
+bool operator<(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) { return t_order(a, b, [](const auto& x, const auto& y) { return x < y; }); }
+template <class... Ts> requires (HasObj<std::tuple<Ts...>>::value)
+bool operator<=(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) { return t_order(a, b, [](const auto& x, const auto& y) { return x <= y; }); }
+template <class... Ts> requires (HasObj<std::tuple<Ts...>>::value)
+bool operator>(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) { return t_order(a, b, [](const auto& x, const auto& y) { return x > y; }); }
+template <class... Ts> requires (HasObj<std::tuple<Ts...>>::value)
+bool operator>=(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) { return t_order(a, b, [](const auto& x, const auto& y) { return x >= y; }); }
 
 // ---------- format specs ("{:>8.2f}", "%5d")
 
@@ -2178,7 +2246,23 @@ inline void l_sort(const List<i64>& l, bool rev) {
   else std::sort(l.v->begin(), l.v->end());
   if (rev) std::reverse(l.v->begin(), l.v->end());
 }
+template <class T> void l_sort_(const List<T>& l, bool rev);
+template <class T, class F> void l_sort_(const List<T>& l, F key, bool rev);
+// A comparison of objects (or keys holding them) can raise part-way: CPython's list is then left as
+// timsort had it, which only CPython reproduces. Sort a copy, so nothing is half-moved, and rerun there.
+template <class T, class... A> void l_sort_guarded(const List<T>& l, A... a) {
+  List<T> c = l.copy();
+  try { l_sort_(c, a...); } catch (FlintRaise&) { beyond_native("a sort compared objects that cannot be compared"); }
+  *l.v = std::move(*c.v);
+}
 template <class T> void l_sort(const List<T>& l, bool rev) {
+  if constexpr (HasObj<T>::value) l_sort_guarded(l, rev); else l_sort_(l, rev);
+}
+template <class T, class F> void l_sort(const List<T>& l, F key, bool rev) {
+  if constexpr (HasObj<T>::value || HasObj<decltype(key(std::declval<T>()))>::value) l_sort_guarded(l, key, rev);
+  else l_sort_(l, key, rev);
+}
+template <class T> void l_sort_(const List<T>& l, bool rev) {
   bool stable = EqDistinct<T>::value;
   if constexpr (HasFloat<T>::value || EqDistinct<T>::value) stable = has_zero(l) || stable;
   if (stable) {  // (an explicit comparator: libc++ radix-sorts big arithmetic arrays by bits, -0.0 before 0.0)
@@ -2187,7 +2271,7 @@ template <class T> void l_sort(const List<T>& l, bool rev) {
   } else if (!rev) std::sort(l.v->begin(), l.v->end());
   else std::sort(l.v->begin(), l.v->end(), [](const auto& a, const auto& b) { return b < a; });
 }
-template <class T, class F> void l_sort(const List<T>& l, F key, bool rev) {
+template <class T, class F> void l_sort_(const List<T>& l, F key, bool rev) {
   using KT = decltype(key(std::declval<T>()));
   std::vector<std::pair<KT, size_t>> ks;
   ks.reserve(l.v->size());
@@ -2218,7 +2302,7 @@ template <class C> auto l_reversed(const C& c) { auto l = to_list(c); l.reverse(
 template <class T> T l_max(const List<T>& l) {
   if (l.v->empty()) empty_arg("max");
   T b = (*l.v)[0];
-  for (auto& x : *l.v) if (b < (T)x) b = x;
+  for (auto& x : *l.v) if ((T)x > b) b = x;  // max() asks item > best, as CPython does
   return b;
 }
 template <class T> T l_min(const List<T>& l) {
@@ -2231,7 +2315,7 @@ template <class T, class F> T l_max(const List<T>& l, F key) {
   if (l.v->empty()) empty_arg("max");
   T b = (*l.v)[0];
   auto bk = key(b);
-  for (auto& x : *l.v) { auto k = key((T)x); if (bk < k) { b = x; bk = k; } }
+  for (auto& x : *l.v) { auto k = key((T)x); if (k > bk) { b = x; bk = k; } }
   return b;
 }
 template <class T, class F> T l_min(const List<T>& l, F key) {
