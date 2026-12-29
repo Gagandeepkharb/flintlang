@@ -3902,7 +3902,8 @@ def run_memo(path):
         st = os.stat(path)
     except OSError:
         return os.devnull
-    key = f"{os.path.abspath(path)}|{st.st_mtime_ns}|{st.st_size}|{version_hash()}|{CXX}"
+    # The binary matches the running Python's behaviour (g_py_minor), so another Python needs its own.
+    key = f"{os.path.abspath(path)}|{st.st_mtime_ns}|{st.st_size}|{version_hash()}|{CXX}|{sys.version_info[:2]}"
     return os.path.join(CACHE, "run-" + hashlib.sha1(key.encode()).hexdigest()[:16])
 
 

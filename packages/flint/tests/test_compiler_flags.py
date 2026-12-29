@@ -60,3 +60,13 @@ def test_version_hash_changes_with_the_compiler(monkeypatch):
     monkeypatch.setattr(compiler, "_version", None)
     monkeypatch.setattr(compiler, "CXX", "g++")
     assert compiler.version_hash() != clang_hash
+
+
+def test_run_memo_is_per_python_version(tmp_path, monkeypatch):
+    # A native binary matches the Python that built it (messages, sum(), dataclass ==), so a run
+    # under another Python must not reuse it.
+    p = tmp_path / "prog.py"
+    p.write_text("print(1)\n")
+    here = compiler.run_memo(str(p))
+    monkeypatch.setattr(compiler.sys, "version_info", (3, 11, 0, "final", 0))
+    assert compiler.run_memo(str(p)) != here
