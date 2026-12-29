@@ -42,3 +42,6 @@ fuzz:
 
 bench-nx:
 	$(PY) -W ignore packages/nx-flint/bench/bench.py all
+
+bench-rouge:
+	$(PY) -W ignore packages/rouge-flint/bench/bench.py all
