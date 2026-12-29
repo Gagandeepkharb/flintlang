@@ -621,7 +621,7 @@ class Compiler:
             raise FlintError(b, "decorated methods (@property, @staticmethod, ...) are not in Flint v0")
         if a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or not a.args:
             raise FlintError(b, f"method {b.name} needs self and plain parameters in Flint v0")
-        if b.name.startswith("__") and b.name not in ("__init__", "__repr__", "__str__") or \
+        if b.name.startswith("__") and b.name not in ("__init__", "__repr__", "__str__", "__lt__") or \
                 (b.name == "__eq__" and not c.dataclass):
             raise FlintError(b, f"method {b.name} is not in Flint v0")
         if b.name == "__eq__":
@@ -2294,6 +2294,50 @@ class Compiler:
                 out.append(f"static void put(std::string& o, {o} x) {{ putr(o, x); }}")
         out.append("")
 
+    def sortable(self, node, tv, seen=()):
+        """Sorting items that hold objects gives Python's result whatever the algorithm only if each
+        class's __lt__ is a strict weak order that cannot fail or have effects: a comparison of fields
+        that are not floats (a NaN breaks the order). Otherwise only timsort's own steps give Python's
+        list, so the sort runs in CPython."""
+        t = find(tv).t
+        if t is None:
+            return
+        if t.k.startswith("obj:"):
+            c = self.classes[t.k[4:]]
+            lt = c.methods.get("__lt__")
+            if lt is None or not lt.called or c.name in seen:
+                return  # no __lt__: a comparison raises, and the sort reruns in CPython (see l_sort)
+            body = [b for b in lt.node.body if not (isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant))]
+            me = set(lt.params)
+            ok = len(body) == 1 and isinstance(body[0], ast.Return) and body[0].value is not None
+            for x in ast.walk(body[0]) if ok else ():
+                if isinstance(x, ast.Compare):
+                    for e in [x.left] + x.comparators:
+                        if any(kind(a) in ("float", "num") for a in self.leaf_types(self.t(e))):
+                            ok = False
+                        self.sortable(node, self.t(e), seen + (c.name,))
+                elif isinstance(x, ast.Name):
+                    ok = ok and x.id in me
+                elif isinstance(x, ast.Attribute):
+                    ok = ok and self.attrk.get(id(x), ("",))[0] == "field"
+                elif isinstance(x, (ast.BinOp, ast.UnaryOp)):
+                    ok = ok and isinstance(x.op, (ast.Add, ast.Sub, ast.Mult, ast.USub, ast.Not))
+                elif not isinstance(x, (ast.Return, ast.BoolOp, ast.Tuple, ast.Constant, ast.expr_context,
+                                        ast.cmpop, ast.boolop, ast.operator, ast.unaryop)):
+                    ok = False
+            if not ok:
+                raise FlintError(node, f"sorting {c.name} objects by a __lt__ that is not a plain comparison of "
+                                       "int or str fields runs in CPython")
+            return
+        for a in t.a:
+            self.sortable(node, a, seen)
+
+    def leaf_types(self, tv):
+        t = find(tv).t
+        if t is None or not t.a:
+            return [tv]
+        return [x for a in t.a for x in self.leaf_types(a)]
+
     def printable(self, node, tv, rep=False):
         """str() or repr() of a value holding objects: an object Python would print as
         <__main__.X object at 0x...> keeps that code in CPython."""
@@ -3345,6 +3389,8 @@ class Compiler:
         if c in ("enumerate", "zip"):
             return self.g_aslist(n)
         if c in ("sorted",):
+            if "key" not in kw:
+                self.sortable(n, arg(tv, 0))
             rev = self.g(kw["reverse"]) if "reverse" in kw else "false"
             key = self.g_key(kw, arg(tv, 0))
             src = self.g_aslist(args[0], self.ct(arg(tv, 0))) if self.itk.get(id(args[0]), ("",))[0] != "value" else G(0)
@@ -3576,6 +3622,8 @@ class Compiler:
         a = ", ".join(G(i) for i in range(len(args)) if not (isinstance(args[i], ast.Constant) and args[i].value is None))
         if k == "list":
             if m == "sort":
+                if "key" not in kw:
+                    self.sortable(n, arg(self.t(n.func.value), 0))
                 rev = self.g(kw["reverse"]) if "reverse" in kw else "false"
                 key = self.g_key(kw, arg(self.t(n.func.value), 0))
                 return f"l_sort({recv}, {key + ', ' if key else ''}{rev})"

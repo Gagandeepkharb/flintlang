@@ -223,6 +223,11 @@ CLASSES_IN_PYTHON = [
     "class P:\n    pass\n\n\nd = {P(): 1}\nprint(len(d))\n",
     "class P:\n    pass\n\n\nprint(type(P()).__name__, isinstance(P(), P))\n",
     "class P:\n    def __init__(self):\n        self.x = 1\n\n\nprint(str(P())[:10])\n",
+    # sorting by a __lt__ whose steps could show (side effects, NaN floats): only timsort's own steps match
+    "class P:\n    def __init__(self, v):\n        self.v = v\n\n    def __lt__(self, o):\n        print('cmp')\n"
+    "        return self.v < o.v\n\n\nprint([p.v for p in sorted([P(2), P(1), P(3)])])\n",
+    "class P:\n    def __init__(self, v):\n        self.v = v\n\n    def __lt__(self, o):\n        return self.v < o.v\n\n\n"
+    "n = float('nan')\nprint([p.v for p in sorted([P(2.0), P(n), P(1.0), P(0.5)])])\n",
     # the class is used before its statement runs
     "def make():\n    return P()\n\n\nm = make()\nclass P:\n    pass\n",
 ]
@@ -238,3 +243,20 @@ def test_classes_flint_does_not_compile_run_in_python(tmp_path, src):
     want = run([], tmp_path, src)
     got = run(["-m", "flintlang", "run"], tmp_path, src)
     assert (got.returncode, got.stdout, got.stderr) == (want.returncode, want.stdout, want.stderr)
+
+
+@pytest.mark.parametrize("src", [
+    "class P:\n    pass\n\n\nprint('before')\nxs = [P(), P()]\nxs.sort()\n",
+    "class P:\n    pass\n\n\nprint('before')\nprint(P() < P())\n",
+    "class P:\n    def __init__(self, v):\n        self.v = v\n\n\nprint(max([(1, P(1)), (1, P(2))])[0])\n",
+    "class P:\n    def __init__(self, v):\n        self.v = v\n\n    def __lt__(self, o):\n        return self.v < o.v\n\n\n"
+    "print(P(1) <= P(2))\n",
+])
+def test_comparing_objects_python_cannot_order_fails_like_python(tmp_path, src):
+    p = tmp_path / "prog.py"
+    p.write_text(src)
+    subprocess.run([sys.executable, "-m", "flintlang", "build", str(p), "-o", str(tmp_path / "prog")], check=True)
+    want = run([], tmp_path, src)
+    got = run(["-m", "flintlang", "run"], tmp_path, src)
+    assert (got.returncode, got.stdout) == (want.returncode, want.stdout) and want.returncode == 1
+    assert got.stderr.splitlines()[-1] == want.stderr.splitlines()[-1]

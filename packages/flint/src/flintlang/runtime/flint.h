@@ -2302,13 +2302,13 @@ template <class C> auto l_reversed(const C& c) { auto l = to_list(c); l.reverse(
 template <class T> T l_max(const List<T>& l) {
   if (l.v->empty()) empty_arg("max");
   T b = (*l.v)[0];
-  for (auto& x : *l.v) if ((T)x > b) b = x;  // max() asks item > best, as CPython does
+  for (size_t i = 1; i < l.v->size(); i++) if ((T)(*l.v)[i] > b) b = (*l.v)[i];  // item > best, as CPython asks
   return b;
 }
 template <class T> T l_min(const List<T>& l) {
   if (l.v->empty()) empty_arg("min");
   T b = (*l.v)[0];
-  for (auto& x : *l.v) if ((T)x < b) b = x;
+  for (size_t i = 1; i < l.v->size(); i++) if ((T)(*l.v)[i] < b) b = (*l.v)[i];
   return b;
 }
 template <class T, class F> T l_max(const List<T>& l, F key) {
