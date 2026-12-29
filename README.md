@@ -231,9 +231,12 @@ repo (`pip install ./packages/rouge-flint`).
 
 - **macOS and Linux.** CI runs the full test suite on macOS with clang++ and on Ubuntu with both
   clang++ and g++. Windows is untested.
-- **The compiled subset is small:** no classes, exceptions, generators or nested functions natively.
-  Code that uses them runs in CPython: correct, but not faster. Loop outlining still compiles the
-  loops around them.
+- **The compiled subset is still small.** Plain classes, `@dataclass`, `__repr__`/`__str__`/`__lt__`,
+  try/except/else/finally and raising builtin exceptions compile natively; inheritance, properties,
+  other dunders, user exception classes, generators and nested functions do not. Code that uses
+  them runs in CPython: correct, but not faster. Loop outlining still compiles the loops around them.
+- **An uncaught exception in native code prints Python's last traceback line** (and exits with 1),
+  not the whole traceback; in hybrid mode the traceback is Python's own.
 - **Big ints and non-ASCII text run in CPython.** Native ints are 64-bit and native strings are ASCII.
   `flint run` notices and reruns the program in CPython before any output is seen; a standalone
   `flint build` binary stops with an `OverflowError` instead of printing a wrong number.

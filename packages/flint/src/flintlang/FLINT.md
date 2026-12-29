@@ -13,11 +13,16 @@ native code. Do not micro-optimise: no `bytearray` tricks, no slice-assignment s
 - `int` is 64-bit in native code; past that, `flint run` reruns the program in CPython before any output is seen (a standalone binary stops with an error). Sets iterate in the same order as CPython's. `str` is ASCII text in native code: non-ASCII literals keep a function in CPython, and non-ASCII input makes `flint run` rerun the program in CPython.
 - An empty `[]`, `{}` or `set()` gets its type from later use; annotate if it is never filled: `xs: list[int] = []`.
 - Functions are top-level `def`s. Parameter types are inferred from the calls.
+- Classes are top-level: a plain class whose `__init__` sets every attribute (attributes are the ones
+  it sets), or a `@dataclass` with literal defaults. Each attribute holds one type for all instances.
 
 ## Available
 - Statements: `def`, `return`, `if/elif/else`, `for`/`while` (with `else`), `break`, `continue`,
   assignment and unpacking (`a, b = b, a`), `+=` etc., `del d[k]`, `assert`, `global`,
-  `with open(path) as f:` (`read`, `readline`, `readlines`, `write`, iterate lines; modes `r`, `w`, `a`).
+  `with open(path) as f:` (`read`, `readline`, `readlines`, `write`, iterate lines; modes `r`, `w`, `a`),
+  `try`/`except E as e`/`else`/`finally` with builtin exceptions, `raise ValueError("...")`, bare `raise`.
+- Classes: methods, class constants, `__repr__`, `__str__`, `__lt__` (comparisons, sorting, heapq),
+  `@dataclass` (`from dataclasses import dataclass`), `is`, instances in lists and dict values.
 - Types: `int`, `float`, `bool`, `str`, `list`, `dict`, `set`, `tuple`, `collections.deque`,
   `collections.defaultdict` (factory `int`/`float`/`str`/`list`/`set`), `collections.Counter`.
 - Expressions: arithmetic (`//` and `%` follow Python), comparisons (chained), `and/or/not`,
@@ -38,8 +43,10 @@ native code. Do not micro-optimise: no `bytearray` tricks, no slice-assignment s
   `sys.stdout.write`, `sys.exit`), `math`, `heapq`, `bisect`, `collections`, `string`. heapq keeps the same list layout as CPython's.
 
 ## Not available
-Classes, exceptions (`try`), generators (`yield`), nested functions, passing functions as
-values, `*args`/`**kwargs`, `None` values (`return` with no value is fine), arbitrary-precision ints.
+Inheritance, `@property`/`@staticmethod`, dunders other than the ones above, objects as dict keys or in
+sets, user exception classes, `return`/`break`/`continue` inside `try ... finally`, generators (`yield`),
+nested functions, passing functions as values, `*args`/`**kwargs`, `None` values (`return` with no
+value is fine), arbitrary-precision ints.
 
 ## Python libraries
 Any other import (`numpy`, `pandas`, `re`, `json`, ...) runs through CPython. Its values are Python

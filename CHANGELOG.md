@@ -11,6 +11,23 @@ same version. The rule behind most entries: every observable difference from CPy
 - **Function arguments are evaluated left to right** on every compiler, as in Python. g++ evaluated
   them right to left, so `print(f(), g())` could call `g` first (#11).
 - The Claude Code plugin installs Flint from PyPI (`uv tool install flintlang`).
+- **Classes compile natively**: plain classes whose `__init__` sets their attributes, `@dataclass`
+  (Python's generated `__init__`, `__repr__` and `__eq__`), methods, class constants, `__repr__`,
+  `__str__`, and `__lt__` for comparisons, sorting, `min`/`max`, `heapq` and `bisect`. Instances are
+  shared references, as in Python (aliasing, mutation through lists and dicts, `is`). Inheritance,
+  properties, other dunders and objects as dict keys or set items run in CPython.
+- **try/except compiles natively**: `except` of builtin exceptions with Python's hierarchy,
+  `as e`, `else`, `finally`, `raise` of builtin exceptions and bare `raise`; uncaught, Python's last
+  traceback line and exit code 1.
+- `typing` and `from __future__ import annotations` imports keep a program native.
+- Error messages as Python's: float division and modulo by zero, `divmod`, `list.index`/`remove`/`pop`,
+  unpacking, `assert` (with or without a message), `open()` (the OSError subclass for errno),
+  `next()`.
+- Hybrid mode: an error from native code keeps the output printed before it, a KeyError its key and
+  `sys.exit()` its code; tracebacks show the script's absolute path and no Flint frames.
+- A file closes (writing what it buffered) when a `with` block returns early or raises.
+- `flint run` keeps a native binary per Python version.
+- `make fuzz` generates classes and try/except.
 
 ## [0.1.0] - 2026-12-29
 
