@@ -16,6 +16,14 @@ def nth(xs, i):
     return xs[i] + total
 
 
+def read(p):
+    n = 0
+    for _ in range(2):
+        n += 1
+    with open(p) as f:
+        return f.read()
+
+
 def parse(s):
     n = 0
     for _ in range(2):
@@ -37,4 +45,9 @@ try:
     parse("x1")
 except ValueError as e:
     print(repr(e), e.args)
+for p in ["missing.txt", "."]:
+    try:
+        read(p)
+    except OSError as e:
+        print(type(e).__name__, repr(e), str(e), e.errno, e.filename)
 print(look({"z": 26}, "z"), nth([1, 2], 1), parse("41"))

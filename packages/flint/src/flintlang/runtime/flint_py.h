@@ -365,27 +365,12 @@ inline void flush_keeping_error() {
   flush_out();
   PyErr_Restore(t, v, tb);
 }
-// Raises a native error in Python as Python raises it: the builtin exception of that name, with the
-// key for a KeyError (its message is the key's repr) and the int code for a SystemExit.
+// Raises a native error in Python as Python raises it: flintlang.hybrid.native_error builds the
+// exception (a KeyError holding its key, SystemExit its code, OSError its errno and filename).
 inline void py_raise(const FlintRaise& e) {
-  PyObject* exc = PyDict_GetItemString(PyEval_GetBuiltins(), e.kind);  // borrowed
-  if (!exc || !PyExceptionClass_Check(exc)) exc = PyExc_RuntimeError;
-  std::string k(e.kind);
-  PyObject* arg = nullptr;
-  if (k == "SystemExit") arg = PyLong_FromString(e.msg.c_str(), nullptr, 10);
-  else if (k == "KeyError") {
-    Py ast(PyImport_ImportModule("ast"));
-    if (ast.o) arg = PyObject_CallMethod(ast.o, "literal_eval", "s", e.msg.c_str());
-  }
-  if (!arg) {
-    PyErr_Clear();
-    PyErr_SetString(exc, e.msg.c_str());
-    return;
-  }
-  PyObject* inst = PyObject_CallOneArg(exc, arg);  // exc(arg): a tuple key stays one argument
-  Py_DECREF(arg);
-  if (!inst) return;
-  PyErr_SetObject(exc, inst);
-  Py_DECREF(inst);
+  Py m(PyImport_ImportModule("flintlang.hybrid"));
+  Py inst(m.o ? PyObject_CallMethod(m.o, "native_error", "sss", e.kind, e.msg.c_str(), e.rep.c_str()) : nullptr);
+  if (!inst.o) return;  // that failed: its error is set instead
+  PyErr_SetObject((PyObject*)Py_TYPE(inst.o), inst.o);
 }
 #endif

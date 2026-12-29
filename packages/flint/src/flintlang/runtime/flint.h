@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 #include <pthread.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using i64 = int64_t;
@@ -911,7 +912,7 @@ template <class T> Deque<T> deque_from(const List<T>& l) { Deque<T> r; r.d->v.as
 template <class T> struct Iter {
   List<T> l;
   i64 i = 0;
-  T next() { if (i >= l.size()) die("StopIteration", "iterator is exhausted"); return (*l.v)[i++]; }
+  T next() { if (i >= l.size()) die("StopIteration", ""); return (*l.v)[i++]; }  // no message, as in Python
 };
 
 // ---------- len, truthiness, membership
@@ -1705,17 +1706,29 @@ template <class... A> void pr_file(const File& f, Str sep, Str end, const A&... 
   put(o, end);
   f.write(Str(o.data(), (i64)o.size()));
 }
+// open() failing: Python's OSError subclass for errno, with "[Errno N] strerror: 'path'" as its str()
+// and (errno, strerror) as its args.
+[[noreturn]] inline void open_error(Str path, int err) {
+  const char* kind = err == ENOENT ? "FileNotFoundError" : err == EACCES || err == EPERM ? "PermissionError"
+                   : err == EISDIR ? "IsADirectoryError" : err == ENOTDIR ? "NotADirectoryError" : "OSError";
+  std::string se = strerror(err), msg = "[Errno " + std::to_string(err) + "] " + se + ": ", r;
+  putr(msg, path);
+  putr(r, mkstr(se));
+  throw FlintRaise{kind, msg, std::to_string(err) + ", " + r};
+}
 inline File f_open(Str path, Str mode) {
   std::string p(path.p, (size_t)path.n), m(mode.p, (size_t)mode.n);
   File r;
   if (m.find('w') != std::string::npos || m.find('a') != std::string::npos) {
     if (m.find('a') != std::string::npos) g_committed = true;  // appending twice would not be the same
     r.f->w = fopen(p.c_str(), m.find('a') != std::string::npos ? "ab" : "wb");
-    if (!r.f->w) die("FileNotFoundError", p.c_str());
+    if (!r.f->w) open_error(path, errno);
     return r;
   }
   FILE* fp = fopen(p.c_str(), "rb");
-  if (!fp) die("FileNotFoundError", p.c_str());
+  if (!fp) open_error(path, errno);
+  struct stat st;
+  if (fstat(fileno(fp), &st) == 0 && S_ISDIR(st.st_mode)) { fclose(fp); open_error(path, EISDIR); }
   std::string data;
   char buf[1 << 16];
   size_t n;

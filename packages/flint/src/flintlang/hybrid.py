@@ -29,6 +29,29 @@ REPORT = os.environ.get("FLINT_REPORT") == "1"
 _RUNTIME_HASH = flintc.version_hash()
 
 
+def native_error(kind, msg, rep):
+    """The exception native code raised (its type's name, str() of it, and the repr of its arguments
+    when they are not just the message), built as Python would have raised it."""
+    import ast
+    cls = getattr(builtins, kind, None)
+    if not (isinstance(cls, type) and issubclass(cls, BaseException)):
+        cls = RuntimeError
+    try:
+        if kind == "SystemExit":
+            return cls(int(msg)) if rep else cls(msg)
+        if kind == "KeyError" and not rep:
+            return cls(ast.literal_eval(msg))  # the message is the key's repr
+        if rep:
+            args = ast.literal_eval(f"({rep},)")
+            head = f"[Errno {args[0]}] {args[-1]}: " if issubclass(cls, OSError) and len(args) == 2 else None
+            if head and msg.startswith(head):
+                return cls(*args, ast.literal_eval(msg[len(head):]))  # with its filename
+            return cls(*args)
+    except (ValueError, SyntaxError):  # a key Python cannot read back (nan): its repr as the message
+        pass
+    return cls(msg) if msg else cls()
+
+
 class Frozen(tuple):
     """An immutable list for jit functions, made by freeze(): converted to native form on its first native
     call and reused by later calls, instead of being converted on every call."""
