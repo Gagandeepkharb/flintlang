@@ -1677,8 +1677,8 @@ class Compiler:
                 return mk("int") if kind(t0) in ("int", "bool", None) else mk("num") if kind(t0) == "num" else mk("float")
             return mk("int")
         if c in ("exit", "quit", "sys.exit"):
-            if nargs:
-                A(0)
+            if nargs and kind(A(0)) not in ("int", "bool", "str", None):
+                raise FlintError(n, f"{c}() of a {show(A(0))} is not in Flint v0")
             return mk("none")
         if c == "sys.setrecursionlimit":
             A(0)
@@ -2235,7 +2235,7 @@ class Compiler:
             # py_init first: argument evaluation order is unspecified, so a to_py() conversion
             # in the first Python call can run before the import that would start CPython.
             # g++ evaluates that way and PyList_New before Py_Initialize segfaults.
-            out.append('int main(int argc, char** argv) { set_argv(argc, argv); py_init(); flint_main(); flush_out(); '
+            out.append('int main(int argc, char** argv) { set_argv(argc, argv); py_init(); flint_main_caught(); flush_out(); '
                        'if (Py_IsInitialized()) PyRun_SimpleString("import sys; sys.stdout.flush()"); _exit(0); }')
         else:
             out.append("int main(int argc, char** argv) { set_argv(argc, argv); return flint_start(); }")

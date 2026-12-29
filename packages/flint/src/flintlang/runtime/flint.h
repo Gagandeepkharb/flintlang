@@ -4,6 +4,7 @@
 // programs, and skipping frees is part of why it is fast.
 #pragma once
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cerrno>
 #include <cmath>
@@ -102,23 +103,32 @@ inline void flush_out() {
 }
 inline void maybe_flush() { if (g_out.size() > g_flush_at) flush_out(); }
 
-// A Python exception raised by native code: its type's name and str(exception).
-struct FlintRaise { const char* kind; std::string msg; };
+// A Python exception raised by native code: its type's name, str() of it, and the repr of the argument
+// it was raised with (empty for errors Flint raises itself, whose argument is their message, or a
+// KeyError's key). It unwinds like Python's exception: `except` catches it, `finally` runs, and at
+// the top the program prints it as Python does and exits; an extension raises it in Python.
+struct FlintRaise { const char* kind; std::string msg; std::string rep; };
+[[noreturn]] __attribute__((cold, noinline)) inline void die(const char* kind, const char* msg) { throw FlintRaise{kind, msg, ""}; }
+[[noreturn]] __attribute__((cold, noinline)) inline void die(const char* kind, const std::string& msg) { throw FlintRaise{kind, msg, ""}; }
+// sys.exit(): SystemExit, which only `except BaseException` (or a bare except) catches
+[[noreturn]] inline void sys_exit(i64 code = 0) { throw FlintRaise{"SystemExit", std::to_string(code), std::to_string(code)}; }
 #ifdef FLINT_EXT
-// In an extension, errors become Python exceptions instead of ending the process.
-[[noreturn]] inline void die(const char* kind, const char* msg) { throw FlintRaise{kind, msg}; }
-[[noreturn]] inline void die(const char* kind, const std::string& msg) { throw FlintRaise{kind, msg}; }
-[[noreturn]] inline void sys_exit(i64 code = 0) { throw FlintRaise{"SystemExit", std::to_string(code)}; }
-[[noreturn]] __attribute__((cold, noinline)) inline void beyond_native(const char* why) { throw FlintRaise{"FlintFallback", why}; }
+[[noreturn]] __attribute__((cold, noinline)) inline void beyond_native(const char* why) { throw FlintRaise{"FlintFallback", why, ""}; }
 #else
-[[noreturn]] inline void die(const char* kind, const char* msg) {
+// An exception nothing caught: Python prints its last traceback line, `Type: message` (the type alone
+// when the message is empty), and exits with 1; SystemExit exits with its code, or prints its text.
+inline int uncaught(const FlintRaise& e) {
   flush_out();
-  if (*msg) fprintf(stderr, "%s: %s\n", kind, msg);
-  else fprintf(stderr, "%s\n", kind);  // str(exception) is empty: Python prints the type alone
-  exit(1);
+  if (!strcmp(e.kind, "SystemExit")) {
+    bool num = !e.rep.empty() && (isdigit((unsigned char)e.rep[0]) || e.rep[0] == '-');
+    if (num) return (int)strtoll(e.rep.c_str(), nullptr, 10);
+    if (!e.msg.empty()) fprintf(stderr, "%s\n", e.msg.c_str());
+    return e.rep.empty() ? 0 : 1;
+  }
+  if (!e.msg.empty()) fprintf(stderr, "%s: %s\n", e.kind, e.msg.c_str());
+  else fprintf(stderr, "%s\n", e.kind);
+  return 1;
 }
-[[noreturn]] inline void die(const char* kind, const std::string& msg) { die(kind, msg.c_str()); }
-[[noreturn]] inline void sys_exit(i64 code = 0) { flush_out(); exit((int)code); }
 void rerun_in_python(const char* why);
 // The program needs something only CPython does exactly (an int past 64 bits, ...). Under `flint run`,
 // if no output has left the process yet, it starts over in CPython; otherwise it stops with an error.
@@ -184,6 +194,8 @@ inline Str mkstr(const std::string& s) {
   m[s.size()] = 0;
   return Str(m, (i64)s.size());
 }
+// sys.exit("text"): Python prints the text to stderr and exits with 1
+[[noreturn]] inline void sys_exit(Str s) { throw FlintRaise{"SystemExit", std::string(s.p, (size_t)s.n), "'text'"}; }
 inline bool operator==(Str a, Str b) {
   if (a.n != b.n) return false;
   const unsigned char* x = (const unsigned char*)a.p;
@@ -2483,10 +2495,17 @@ inline void rerun_in_python(const char* why) {
 // ---------- entry point: run on a 1 GB stack so deep recursion works
 
 void flint_main();
-inline void* flint_thread(void*) { flint_main(); return nullptr; }
+#ifndef FLINT_EXT
+inline void flint_main_caught() {
+  try { flint_main(); } catch (FlintRaise& e) { exit(uncaught(e)); }
+}
+#else
+inline void flint_main_caught() { flint_main(); }
+#endif
+inline void* flint_thread(void*) { flint_main_caught(); return nullptr; }
 inline int flint_start() {
 #ifdef __EMSCRIPTEN__
-  flint_main();  // the browser has no big-stack thread; top-level code runs once at load
+  flint_main_caught();  // the browser has no big-stack thread; top-level code runs once at load
   flush_out();
   return 0;
 #endif
@@ -2506,7 +2525,7 @@ inline int flint_start() {
       return 0;
     }
   }
-  flint_main();
+  flint_main_caught();
   flush_out();
   return 0;
 }

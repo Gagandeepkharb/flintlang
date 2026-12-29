@@ -26,6 +26,17 @@ def test_exit_code_passes_through(tmp_path):
     assert run(["-m", "flintlang", "run"], tmp_path, src).returncode == 3
 
 
+@pytest.mark.parametrize("call", ["sys.exit(4)", "sys.exit('bad input')", "sys.exit()", "exit(2)", "sys.exit(n > 0)"])
+def test_sys_exit_in_native_code(tmp_path, call):
+    src = f"import sys\nn = len(sys.argv)\nprint('out')\n{call}\nprint('never')\n"
+    p = tmp_path / "prog.py"
+    p.write_text(src)
+    subprocess.run([sys.executable, "-m", "flintlang", "build", str(p), "-o", str(tmp_path / "prog")], check=True)
+    want = run([], tmp_path, src)
+    for got in (run(["-m", "flintlang", "run"], tmp_path, src), subprocess.run([str(tmp_path / "prog")], capture_output=True, text=True)):
+        assert (got.returncode, got.stdout, got.stderr) == (want.returncode, want.stdout, want.stderr)
+
+
 def test_exit_code_from_native_code_in_hybrid_mode(tmp_path):
     # sys.exit(3) inside a function compiled in hybrid mode (the program imports json) exits with 3.
     src = "import json\nimport sys\n\n\ndef bye(n):\n    for i in range(n):\n        print(i)\n    sys.exit(n)\n\n\n" \
