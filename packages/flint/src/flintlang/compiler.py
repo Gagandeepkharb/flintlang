@@ -3744,7 +3744,7 @@ class Compiler:
             return f"f_open({G(0)}, {mode})"
         if c == "divmod":
             t = self.ct(arg(tv, 0))
-            return f"([&]() {{ {t} _a = ({t})({G(0)}), _b = ({t})({G(1)}); divmod_zero(_a, _b); return std::tuple<{t}, {t}>(fdiv_(_a, _b), fmod_(_a, _b)); }}())"
+            return f"([&]() {{ {t} _a = ({t})({G(0)}), _b = ({t})({G(1)}); divmod_zero(_a, _b); {t} _q = fdiv_(_a, _b); return std::tuple<{t}, {t}>(_q, fmod_(_a, _b)); }}())"  # // first, as its error is the one Python gives
         if c == "pow":
             if kind(tv) == "num":
                 return f"n_pow(Num({G(0)}), Num({G(1)}))"
