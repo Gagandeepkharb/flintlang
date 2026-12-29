@@ -485,8 +485,25 @@ def jit_report():
     return {(m, name, sig): how for m, h in _modules.items() for (name, sig), how in h.report.items()}
 
 
+def print_exception(e):
+    """Prints an uncaught exception as python3 would: without the frames of Flint's own code (the hybrid
+    runner, the wrappers of native functions), anywhere in the traceback or in chained exceptions."""
+    import traceback
+    te = traceback.TracebackException(type(e), e, e.__traceback__)
+    todo, seen = [te], set()
+    while todo:
+        t = todo.pop()
+        if t is None or id(t) in seen:
+            continue
+        seen.add(id(t))
+        t.stack = traceback.StackSummary.from_list(
+            [f for f in t.stack if not os.path.abspath(f.filename).startswith(HERE + os.sep)])
+        todo += [t.__cause__, t.__context__] + list(getattr(t, "exceptions", None) or [])
+    sys.stderr.write("".join(te.format()))
+
+
 def main(argv):
-    path = argv[0]
+    path = os.path.abspath(argv[0])  # CPython runs a script under its absolute path (tracebacks, __file__)
     if REPORT and os.environ.get("FLINT_RERUN_WHY"):
         sys.stderr.write(f"flint: the native build stopped before any output ({os.environ['FLINT_RERUN_WHY']}); "
                          "running it in Python instead\n")
@@ -505,18 +522,14 @@ def main(argv):
     h.outlining = os.environ.get("FLINT_OUTLINE", "1") != "0"
     builtins.__flint_wrap__ = h.wrap
     builtins.__flint_stdin__ = h.stdin
-    sys.argv = [path] + argv[1:]
+    sys.argv = list(argv)  # argv[0] as given, as CPython leaves it
     sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
     try:
         exec(compile(run_tree, path, "exec"), g)
     except (SystemExit, KeyboardInterrupt):
         raise
     except BaseException as e:  # noqa: BLE001 - print it as Python would, without Flint's own frames
-        tb = e.__traceback__
-        while tb is not None and tb.tb_frame.f_code.co_filename != path:
-            tb = tb.tb_next
-        import traceback
-        traceback.print_exception(type(e), e, tb or e.__traceback__)
+        print_exception(e)
         sys.exit(1)
     finally:
         sys.stdout.flush()

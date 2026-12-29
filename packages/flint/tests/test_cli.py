@@ -22,6 +22,18 @@ def test_uncaught_error_looks_like_python(tmp_path):
     assert "flintlang" not in got.stderr
 
 
+def test_hybrid_traceback_is_pythons_from_a_relative_path(tmp_path):
+    # A function the hybrid runner wraps (it has a loop) fails, while handling another error: the
+    # traceback shows the script's absolute path and no frame of Flint's, and sys.argv[0] is as given.
+    src = ("import json\nimport sys\n\n\ndef f(xs):\n    for x in xs:\n        pass\n    return xs[0]\n\n\n"
+           "print(sys.argv[0], __file__ == sys.argv[0])\ntry:\n    json.loads('{')\nexcept ValueError:\n    f([])\n")
+    (tmp_path / "prog.py").write_text(src)
+    want = subprocess.run([sys.executable, "prog.py"], capture_output=True, text=True, cwd=tmp_path)
+    got = subprocess.run([sys.executable, "-m", "flintlang", "run", "prog.py"], capture_output=True, text=True, cwd=tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (want.returncode, want.stdout, want.stderr)
+    assert "During handling" in got.stderr and "flintlang" not in got.stderr
+
+
 @pytest.mark.parametrize("src", [
     "def f():\n    raise ValueError('boom')\n\nprint('out')\nf()\n",
     "def f(x):\n    if x > 1:\n        raise KeyError(x)\n    return x\n\nprint(f(1))\nf(5)\n",
