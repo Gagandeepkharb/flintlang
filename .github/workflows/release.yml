@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest  # macOS hosted runners are often unavailable; Linux CI covers the build
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
