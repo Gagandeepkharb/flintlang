@@ -126,6 +126,12 @@ def test_errors_match_python(tmp_path, expr):
     assert got.stderr.splitlines()[-1] == want.stderr.splitlines()[-1]
 
 
+@pytest.mark.parametrize("stmt", ["assert n > 5", "assert n > 5, 'n is small'", "assert n > 5, n * 10",
+                                  "assert n > 5, ''", "assert n > 5, 1 // (n - 1)"])
+def test_assert_fails_like_python(tmp_path, stmt):
+    test_errors_match_python(tmp_path, f"0)\n{stmt}\nprint(1")
+
+
 @pytest.mark.parametrize("expr", ["math.sqrt(-n)", "math.log(0 * n)", "math.log(-n)", "math.exp(1000 * n)",
                                   "math.log(5, n)", "math.tan(float('inf') * n)", "math.pow(0, -n)",
                                   "math.pow(10, 400 * n)", "math.acos(2 * n)"])

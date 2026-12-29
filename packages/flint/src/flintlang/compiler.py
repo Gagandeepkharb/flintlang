@@ -869,6 +869,8 @@ class Compiler:
                 self.flow(self.cur.ret, self.ex(s.value), s)
         elif isinstance(s, ast.Assert):
             self.ex(s.test)
+            if s.msg is not None:
+                self.ex(s.msg)
         elif isinstance(s, ast.Delete):
             for t in s.targets:
                 if not isinstance(t, ast.Subscript):
@@ -2427,7 +2429,11 @@ class Compiler:
         elif isinstance(s, ast.Pass):
             pass
         elif isinstance(s, ast.Assert):
-            out.append(f'{ind}if (!({self.truth(s.test)})) die("AssertionError", "line {s.lineno}");')
+            msg = ""
+            if s.msg is not None:  # evaluated only when the assertion fails
+                self.printable(s.msg, self.t(s.msg))
+                msg = f"([&]() {{ Str _m = to_str({self.g(s.msg)}); return std::string(_m.p, (size_t)_m.n); }}())"
+            out.append(f'{ind}if (!({self.truth(s.test)})) die("AssertionError", {msg or "std::string()"});')
         elif isinstance(s, ast.Delete):
             for t in s.targets:
                 c = self.g(t.value)

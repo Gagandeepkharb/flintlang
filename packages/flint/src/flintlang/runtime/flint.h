@@ -113,7 +113,8 @@ struct FlintRaise { const char* kind; std::string msg; };
 #else
 [[noreturn]] inline void die(const char* kind, const char* msg) {
   flush_out();
-  fprintf(stderr, "%s: %s\n", kind, msg);
+  if (*msg) fprintf(stderr, "%s: %s\n", kind, msg);
+  else fprintf(stderr, "%s\n", kind);  // str(exception) is empty: Python prints the type alone
   exit(1);
 }
 [[noreturn]] inline void die(const char* kind, const std::string& msg) { die(kind, msg.c_str()); }
