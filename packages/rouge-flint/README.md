@@ -13,9 +13,9 @@ scorer = rouge_flint.RougeScorer(["rouge1", "rouge2", "rougeL", "rougeLsum"], us
 scorer.score(target, prediction)
 ```
 
-Anything rouge-flint can't run exactly natively runs rouge-score's own code: a custom tokenizer whose
-tokens are not all `str`, bytes input. Custom tokenizers with non-ASCII tokens keep working, through
-the kernels' plain-Python form.
+A custom tokenizer whose tokens are not all `str` is scored by rouge-score's own code, and bytes
+input is tokenized by rouge-score's own tokenizer. Custom tokenizers with non-ASCII tokens keep
+working, through the kernels' plain-Python form.
 
 ## Speed
 
