@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rouge-flint"
+version = "0.1.0"
+description = "Google's rouge-score with its LCS and n-gram loops compiled to native code by Flint; identical scores"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Aseem Khandekar" }]
+readme = "README.md"
+dependencies = ["rouge-score>=0.1.2", "flintlang>=0.1.0"]
+
+[project.urls]
+Homepage = "https://github.com/okarin1511/flintlang"
+Repository = "https://github.com/okarin1511/flintlang"
+Issues = "https://github.com/okarin1511/flintlang/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
