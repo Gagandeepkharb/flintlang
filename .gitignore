@@ -8,3 +8,4 @@ dist/
 packages/flint/examples/web/dist/
 packages/nx-flint/bench/data/
 .DS_Store
+packages/rouge-flint/bench/data/
