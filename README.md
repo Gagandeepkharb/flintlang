@@ -51,8 +51,8 @@ nx.config.backend_priority = ["flint"]         # or every supported call, no oth
 On the 19k-node astro-ph collaboration graph, `closeness_centrality` goes from **7 minutes to 10 seconds**.
 
 The second is **rouge-flint**: Google's [rouge-score](https://pypi.org/project/rouge-score/), the ROUGE
-behind most summarization and LLM evaluations (5M downloads a month), **14–25x faster** with every
-score `==` to rouge-score's. Scoring the 11,490-article CNN/DailyMail test set with rouge1/2/L/Lsum
+behind most summarization and LLM evaluations (5M downloads a month), **14–24x faster** on the full
+rouge1/2/L/Lsum set, with every score `==` to rouge-score's. Scoring the 11,490-article CNN/DailyMail test set with rouge1/2/L/Lsum
 goes from 7.06s to 0.49s; on arXiv's 200-word abstracts, 6.72s to 0.28s.
 
 ```python
