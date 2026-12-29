@@ -22,6 +22,7 @@
   <a href="https://okarin1511.github.io/flintlang/"><b>Website</b></a> &nbsp;|&nbsp;
   <a href="packages/flint/src/flintlang/FLINT.md"><b>Language reference</b></a> &nbsp;|&nbsp;
   <a href="packages/nx-flint/README.md"><b>nx-flint</b></a> &nbsp;|&nbsp;
+  <a href="packages/rouge-flint/README.md"><b>rouge-flint</b></a> &nbsp;|&nbsp;
   <a href="https://github.com/okarin1511/flintlang/issues"><b>Issues</b></a> &nbsp;|&nbsp;
   <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
@@ -48,6 +49,16 @@ nx.config.backend_priority = ["flint"]         # or every supported call, no oth
 </p>
 
 On the 19k-node astro-ph collaboration graph, `closeness_centrality` goes from **7 minutes to 10 seconds**.
+
+The second is **rouge-flint**: Google's [rouge-score](https://pypi.org/project/rouge-score/), the ROUGE
+behind most summarization and LLM evaluations (5M downloads a month), **14–25x faster** with every
+score `==` to rouge-score's. Scoring the 11,490-article CNN/DailyMail test set with rouge1/2/L/Lsum
+goes from 7.06s to 0.49s; on arXiv's 200-word abstracts, 6.72s to 0.28s.
+
+```python
+import rouge_flint
+rouge_flint.patch()   # every rouge_score RougeScorer, including Hugging Face evaluate's
+```
 
 ## What's new
 
@@ -111,9 +122,10 @@ To work on Flint itself or reproduce the benchmarks (needs [uv](https://docs.ast
 
 ```bash
 git clone https://github.com/okarin1511/flintlang && cd flintlang
-make setup        # a .venv with flintlang and nx-flint installed
-make test         # Flint, nx-flint, and NetworkX's own test suite on the flint backend
+make setup        # a .venv with flintlang, nx-flint and rouge-flint installed
+make test         # Flint, nx-flint, rouge-flint, and NetworkX's and rouge-score's own tests on them
 make bench-nx     # reproduces the chart above (downloads two SNAP graphs once)
+make bench-rouge  # rouge-flint on the CNN/DailyMail and arXiv test sets (downloaded once)
 ```
 
 Run your own code:
@@ -191,6 +203,30 @@ the graph, and every row checks that the result equals NetworkX's. Timings vary 
 - **Checked against NetworkX's own tests:** its test files for these algorithms pass with every graph
   routed to this backend (211 passed, `make test-nx-upstream`).
 
+## rouge-flint in detail
+
+Apple M-series, one fresh scorer over each test set, every score checked `==` (value and type)
+against rouge-score's (`make bench-rouge`). rouge-flint is not on PyPI yet: install it from this
+repo (`pip install ./packages/rouge-flint`).
+
+| | CNN/DailyMail test, 11,490 pairs | | | arXiv test, 2,000 pairs | | |
+|---|---:|---:|---:|---:|---:|---:|
+| | rouge-score | rouge-flint | | rouge-score | rouge-flint | |
+| rouge1/2/L/Lsum (HF `evaluate` default) | 7.06s | 0.491s | **14x** | 6.72s | 0.275s | **24x** |
+| rouge1/2/L/Lsum, `use_stemmer=True` | 14.23s | 0.890s | **16x** | 10.21s | 0.463s | **22x** |
+| rougeL | 3.02s | 0.239s | **13x** | 3.01s | 0.119s | **25x** |
+| rougeLsum, `use_stemmer=True` | 7.19s | 0.760s | 9x | 5.14s | 0.393s | **13x** |
+| rouge1/2 | 0.97s | 0.250s | 4x | 0.42s | 0.094s | 4x |
+
+- **How:** the [kernels](packages/rouge-flint/src/rouge_flint/kernels.py) follow rouge-score's n-gram
+  counting, `_lcs_table` and `_summary_level_lcs` (with `_backtrack_norec`'s tie-breaking) step for
+  step and return integer counts; the divisions stay in Python, written as rouge-score writes them.
+- **Not all Flint:** a one-regex tokenizer with remembered Porter stems is half of the stemmer win
+  (14.23s to 7.08s on CNN/DailyMail); the native kernels do the rest (7.08s to 0.89s). rouge1/2 alone
+  is mostly tokenizing, so it gains only 4x.
+- **Checked against rouge-score's own tests:** its five test files, including the comparisons with
+  ROUGE-1.5.5, pass with `rouge_flint.patch()` applied (45 passed, `make test-rouge-upstream`).
+
 ## Honest limits
 
 - **macOS and Linux.** CI runs the full test suite on macOS with clang++ and on Ubuntu with both
@@ -218,6 +254,7 @@ start.** The rule for every change: if `flint run` and `python3` print different
 ```
 packages/flint      the compiler: compiler.py, hybrid.py, outline.py, runtime/*.h, tests/, examples/
 packages/nx-flint   the NetworkX backend: src/nx_flint, tests/, bench/
+packages/rouge-flint  rouge-score, natively: src/rouge_flint, tests/, bench/
 site/               the project website (deployed to GitHub Pages)
 docs/               README assets (make_chart.py draws the chart from the table)
 ```
