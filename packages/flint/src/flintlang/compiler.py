@@ -208,6 +208,7 @@ IMPORTABLE = {
     "bisect": {"bisect_left", "bisect_right", "insort"},
     "js": {"export"},
 }
+ANNOTATION_ONLY = {"typing", "__future__"}
 MATH_FLOAT = {"sqrt", "log", "log2", "log10", "exp", "sin", "cos", "tan", "atan2", "hypot", "fabs", "pow",
               "atan", "asin", "acos"}
 UNSUPPORTED = {
@@ -438,6 +439,11 @@ class Compiler:
                     fn.export = fn.called = True
                     if any(a.annotation is None for a in s.args.args):
                         raise FlintError(s, f"exported {s.name}() needs annotated parameters", "e.g. def step(dt: float) -> list[float]:")
+            elif isinstance(s, (ast.Import, ast.ImportFrom)) and \
+                    all((getattr(s, "module", None) or a.name) in ANNOTATION_ONLY for a in s.names):
+                # typing and __future__ only shape annotations, which Flint reads itself; a name from them
+                # used as a value is undefined here, so that code runs in CPython.
+                pass
             elif isinstance(s, ast.Import):
                 for a in s.names:
                     if a.name in MODULES and a.name in IMPORTABLE:
