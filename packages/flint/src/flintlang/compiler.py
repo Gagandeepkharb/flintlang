@@ -560,8 +560,6 @@ class Compiler:
             if isinstance(d, ast.Call) and (d.args or d.keywords):
                 raise FlintError(d, "@dataclass(...) with options is not in Flint v0")
             dataclass = True
-        if dataclass:  # STAGED
-            raise FlintError(s, "@dataclass is not in Flint v0 yet")
         c = Cls(s, dataclass)
         defaults = {}
         for b in s.body:
