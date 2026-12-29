@@ -350,6 +350,36 @@ footer a { color: var(--ink-2); }
   </div>
 </section>
 
+<section class="block wrap" id="rouge" aria-labelledby="rouge-h">
+  <h2 id="rouge-h">rouge-flint makes ROUGE up to 25x faster</h2>
+  <p class="intro prose">rouge-flint runs Google's <a href="https://pypi.org/project/rouge-score/">rouge-score</a>, the ROUGE
+    behind most summarization and LLM evaluations, with its LCS and n-gram loops compiled by Flint. Every score is
+    <code>==</code> to rouge-score's, value and type. One call switches every <code>RougeScorer</code> over, Hugging Face
+    <code>evaluate</code>'s included.</p>
+<pre>import rouge_flint
+rouge_flint.patch()</pre>
+  <div class="chart" style="margin-top:18px">
+    <div class="scroll" style="margin-top:0">
+    <table>
+      <thead>
+        <tr><th>rouge types</th><th>CNN/DailyMail: rouge-score</th><th>rouge-flint</th><th>speedup</th><th>arXiv: rouge-score</th><th>rouge-flint</th><th>speedup</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>rouge1/2/L/Lsum (evaluate default)</td><td>7.06 s</td><td>0.491 s</td><td>14x</td><td>6.72 s</td><td>0.275 s</td><td>24x</td></tr>
+        <tr><td>rouge1/2/L/Lsum, use_stemmer</td><td>14.23 s</td><td>0.890 s</td><td>16x</td><td>10.21 s</td><td>0.463 s</td><td>22x</td></tr>
+        <tr><td>rougeL</td><td>3.02 s</td><td>0.239 s</td><td>13x</td><td>3.01 s</td><td>0.119 s</td><td>25x</td></tr>
+        <tr><td>rougeLsum, use_stemmer</td><td>7.19 s</td><td>0.760 s</td><td>9x</td><td>5.14 s</td><td>0.393 s</td><td>13x</td></tr>
+        <tr><td>rouge1/2</td><td>0.97 s</td><td>0.250 s</td><td>4x</td><td>0.42 s</td><td>0.094 s</td><td>4x</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="chart-note">The CNN/DailyMail test set (11,490 articles, lead-3 against the highlights) and 2,000 arXiv papers
+      (leading 200 words against the abstract), Apple M-series, every score checked equal to rouge-score's. A faster
+      tokenizer is part of the stemmer win; the rest is the native kernels. rouge-score's own tests pass with the patch applied.
+      Reproduce with <code>make bench-rouge</code>.</p>
+  </div>
+</section>
+
 <section class="block wrap" id="how" aria-labelledby="how-h">
   <h2 id="how-h">How it works</h2>
   <p class="intro prose">Flint reads your code with Python's own parser and infers types from how values are used.
@@ -474,6 +504,7 @@ main()</pre>
         <li><b>A small native subset</b><span>No classes, exceptions, generators or nested functions in native code. They run in CPython: correct, not faster. Loop outlining still compiles the loops around them.</span></li>
         <li><b>The first call compiles</b><span>A few seconds per function or kernel, then cached in <code>~/.cache/flint</code>.</span></li>
         <li><b>nx-flint covers a set of algorithms</b><span>Multigraphs, directed clustering and weight functions are handed back to NetworkX. <code>pagerank</code> is deliberately left out: matching scipy's summation order bit for bit isn't feasible, and approximately equal isn't allowed.</span></li>
+        <li><b>rouge-flint is not on PyPI yet</b><span>Install it from the repository. rouge1/2 alone is mostly tokenizing, which stays in Python, so it gains only 4x.</span></li>
         <li><b>Sets of strings iterate in their own order</b><span>CPython's order for them changes on every run anyway (hash randomisation); sets of ints, floats and tuples match exactly.</span></li>
       </ul>
     </div>
