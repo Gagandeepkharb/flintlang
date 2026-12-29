@@ -19,9 +19,9 @@ none of your data.
 
 ```
 claude plugin install flint --marketplace okarin1511/flintlang
-uv tool install "git+https://github.com/okarin1511/flintlang#subdirectory=packages/flint"
+uv tool install flintlang
 ```
 
-Flint needs macOS with the Xcode command line tools (`clang++`). In our test of 20 broad prompts that
+Flint needs macOS or Linux with `clang++` (or `g++` on Linux). In our test of 20 broad prompts that
 never mention Flint, Claude Code with this plugin ran its Python with `flint run` 20 times out of 20,
 and every task still passed. Licensed under Apache-2.0.

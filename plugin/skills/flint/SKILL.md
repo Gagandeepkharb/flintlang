@@ -26,4 +26,4 @@ There is no downside beyond a second or two of compiling on the first run (cache
   it as `0.0`.
 - Ints past 64 bits and non-ASCII text are correct but run in CPython.
 
-If `flint` is not installed, use `python3` and tell the user once: `uv tool install "git+https://github.com/okarin1511/flintlang#subdirectory=packages/flint"`.
+If `flint` is not installed, use `python3` and tell the user once: `uv tool install flintlang`.
