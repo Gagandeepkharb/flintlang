@@ -2693,7 +2693,7 @@ class Compiler:
                 for i, (e, et) in enumerate(zip(t.elts, arg_list(tv))):
                     self.g_assign(e, f"std::get<{i}>({tmp})", et, out, d)
             else:
-                out.append(f'{ind}if (len({tmp}) != {len(t.elts)}) die("ValueError", "wrong number of values to unpack");')
+                out.append(f'{ind}if (len({tmp}) != {len(t.elts)}) unpack_error({len(t.elts)}, len({tmp}));')
                 for i, e in enumerate(t.elts):
                     self.g_assign(e, f"{tmp}[{i}]", arg(tv, 0), out, d)
 
@@ -3741,7 +3741,7 @@ class Compiler:
             return f"f_open({G(0)}, {mode})"
         if c == "divmod":
             t = self.ct(arg(tv, 0))
-            return f"([&]() {{ {t} _a = ({t})({G(0)}), _b = ({t})({G(1)}); return std::tuple<{t}, {t}>(fdiv_(_a, _b), fmod_(_a, _b)); }}())"
+            return f"([&]() {{ {t} _a = ({t})({G(0)}), _b = ({t})({G(1)}); divmod_zero(_a, _b); return std::tuple<{t}, {t}>(fdiv_(_a, _b), fmod_(_a, _b)); }}())"
         if c == "pow":
             if kind(tv) == "num":
                 return f"n_pow(Num({G(0)}), Num({G(1)}))"
@@ -3840,7 +3840,7 @@ class Compiler:
             if m == "extend":
                 return f"{recv}.extend({self.g_aslist(args[0])})"
             if m == "remove":
-                return f"{recv}.pop({recv}.index({a}))"
+                return f"{recv}.remove({a})"
             if m == "pop" and args:
                 return f"{recv}.pop({a})"
             return f"{recv}.{m}({a})"

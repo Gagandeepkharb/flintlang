@@ -142,6 +142,9 @@ PYTHON_ERRORS = ["1.0 // (n - 1.0)", "1.0 % (n - 1.0)", "1 % (n - 1)", "int('12a
                  "min(list(range(n - 1)), key=lambda v: -v)", "{'a': n}['b' * n]", "{7: n}[n + 5]",
                  "{(1, 2): n}[(n, 3)]", "{'k': n}.pop('q' * n)", "f'{n:.2}'", "f'{n:^12.4x}'", "f'{n * 2.5:d}'",
                  "f'{str(n):d}'", "f'{n == 1:.2}'", "open('missing' * n).read()", "open('.' * n).read()",
+                 "n * 1.5 / (n - 1)", "n * 1.5 // (n - 1)", "n * 1.5 % (n - 1)", "divmod(n * 1.5, n - 1)",
+                 "divmod(n, n - 1)", "[1, 2].index(n - 1)", "['a'].index('b' * n)", "[n, n][:n + 2].pop(5)",
+                 "[n][:n - 1].pop(-1)", "[n, n][:n + 2].pop(-3)",
                  "next(iter(list(range(n - 1))))"]
 
 
@@ -156,6 +159,12 @@ def test_errors_match_python(tmp_path, expr):
     assert got.returncode == want.returncode == 1
     assert got.stdout == want.stdout
     assert got.stderr.splitlines()[-1] == want.stderr.splitlines()[-1]
+
+
+@pytest.mark.parametrize("stmt", ["a, b = [n]", "a, b = [n, n, n]", "a, b = list(range(n * 5))",
+                                  "a = b = [(n, 'a')]\na.remove((2, 'a'))"])
+def test_unpacking_fails_like_python(tmp_path, stmt):
+    test_errors_match_python(tmp_path, f"0)\n{stmt}\nprint(a, b")
 
 
 @pytest.mark.parametrize("stmt", ["assert n > 5", "assert n > 5, 'n is small'", "assert n > 5, n * 10",

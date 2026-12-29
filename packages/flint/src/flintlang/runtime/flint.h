@@ -273,6 +273,7 @@ struct B8 {
 template <> struct StoreT<bool> { using type = B8; };
 template <class T> using Store = typename StoreT<T>::type;
 
+template <class T> [[noreturn]] void not_in_list(const T& x);  // "3 is not in list", with repr(x)
 template <class T> struct List {
   Rc<Vec<Store<T>>> v;
   List() : v(Rc<Vec<Store<T>>>::make()) {}
@@ -297,6 +298,8 @@ template <class T> struct List {
     return x;
   }
   T pop(i64 i) const {
+    i64 n = size();
+    if (i < -n || i >= n) die("IndexError", n ? "pop index out of range" : "pop from empty list");
     T x = (*this)[i];
     v->erase(v->begin() + (i < 0 ? i + size() : i));
     return x;
@@ -316,7 +319,11 @@ template <class T> struct List {
     if (start < 0) start = std::max<i64>(0, start + n);
     i64 end = stop == NOARG ? n : stop < 0 ? std::max<i64>(0, stop + n) : std::min(stop, n);
     for (i64 i = start; i < end; i++) if ((T)(*v)[i] == x) return i;
-    die("ValueError", "value is not in list");
+    not_in_list(x);
+  }
+  void remove(const T& x) const {
+    for (size_t i = 0; i < v->size(); i++) if ((T)(*v)[i] == x) { v->erase(v->begin() + i); return; }
+    die("ValueError", "list.remove(x): x not in list");
   }
   i64 count(const T& x) const { i64 c = 0; for (auto& y : *v) c += ((T)y == x); return c; }
 };
@@ -969,7 +976,7 @@ inline i64 fmod_c(i64 a, i64 d) { i64 r = a % d; return r + ((r >> 63) & d); }
 inline i64 fdiv_c(i64 a, i64 d) { i64 q = a / d; return q - ((a % d) < 0); }
 // float // and % exactly as CPython's float_floor_div / float_rem (_float_div_mod).
 inline double fmod_(double a, double b) {
-  if (b == 0) die("ZeroDivisionError", "float modulo by zero");
+  if (b == 0) die("ZeroDivisionError", g_py_minor >= 13 ? "float modulo by zero" : "float modulo");
   double r = std::fmod(a, b);
   if (r) { if ((b < 0) != (r < 0)) r += b; }
   else r = std::copysign(0.0, b);
@@ -984,8 +991,8 @@ inline double fdiv_(double a, double b) {
   else fd = std::copysign(0.0, a / b);
   return fd;
 }
-inline double tdiv(double a, double b) {
-  if (b == 0) die("ZeroDivisionError", "division by zero");
+inline double tdiv(double a, double b) {  // / with a float on either side
+  if (b == 0) die("ZeroDivisionError", "float division by zero");
   return a / b;
 }
 inline i64 ipow(i64 b, i64 e) {
@@ -1390,6 +1397,16 @@ inline void out_write(Str s) { put(g_out, s); maybe_flush(); }
 template <class T> Str to_str(const T& x) { std::string o; put(o, x); return mkstr(o); }
 inline Str to_str(Str s) { return s; }
 template <class T> Str repr(const T& x) { std::string o; putr(o, x); return mkstr(o); }
+template <class T> [[noreturn]] void not_in_list(const T& x) { std::string o; putr(o, x); die("ValueError", o + " is not in list"); }
+// a, b = xs with the wrong number of items
+[[noreturn]] inline void unpack_error(i64 want, i64 got) {
+  if (got < want) die("ValueError", "not enough values to unpack (expected " + std::to_string(want) + ", got " + std::to_string(got) + ")");
+  die("ValueError", "too many values to unpack (expected " + std::to_string(want) + ")");
+}
+// divmod(a, b) of floats checks for zero itself, with its own message
+inline void divmod_zero(double, double b) { if (b == 0) die("ZeroDivisionError", "float divmod()"); }
+inline void divmod_zero(i64, i64) {}
+inline void divmod_zero(Num a, Num b) { if (n_fl(a, b) && b.f() == 0) die("ZeroDivisionError", "float divmod()"); }
 template <class K> [[noreturn]] void key_error(const K& k) { std::string o; putr(o, k); die("KeyError", o.c_str()); }
 template <class D> D dflav(D d, uint8_t f) { d.d->flavor = f; return d; }
 
