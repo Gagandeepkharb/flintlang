@@ -4,7 +4,15 @@ All notable changes to `flintlang` and `nx-flint`. Both packages are released to
 same version. The rule behind most entries: every observable difference from CPython is a bug
 ([GOVERNANCE.md](GOVERNANCE.md)).
 
-## [0.1.0] - unreleased
+## [Unreleased]
+
+- **Linux support** (#11, by @ShashankS1011): portable compiler flags and runtime header, CI on
+  Ubuntu with clang++ and g++ alongside macOS, g++ chosen automatically when clang++ is missing.
+- **Function arguments are evaluated left to right** on every compiler, as in Python. g++ evaluated
+  them right to left, so `print(f(), g())` could call `g` first (#11).
+- The Claude Code plugin installs Flint from PyPI (`uv tool install flintlang`).
+
+## [0.1.0] - 2026-12-29
 
 The first release: `flintlang` (the compiler, `flint run` / `flint build` / `@flintlang.jit`) and
 `nx-flint` (a NetworkX backend). macOS only; Python 3.10 or newer, and `clang++` at run time.
