@@ -621,7 +621,7 @@ class Compiler:
             raise FlintError(b, "decorated methods (@property, @staticmethod, ...) are not in Flint v0")
         if a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or not a.args:
             raise FlintError(b, f"method {b.name} needs self and plain parameters in Flint v0")
-        if b.name.startswith("__") and b.name not in ("__init__",) or \
+        if b.name.startswith("__") and b.name not in ("__init__", "__repr__", "__str__") or \
                 (b.name == "__eq__" and not c.dataclass):
             raise FlintError(b, f"method {b.name} is not in Flint v0")
         if b.name == "__eq__":
