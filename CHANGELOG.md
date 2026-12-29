@@ -6,6 +6,10 @@ same version. The rule behind most entries: every observable difference from CPy
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
+- **rouge-flint**, a new package: Google's rouge-score with identical scores, 14x faster on the
+  CNN/DailyMail test set and 24x on arXiv for the default ROUGE set (`rouge_flint.patch()`).
 - **Linux support** (#11, by @ShashankS1011): portable compiler flags and runtime header, CI on
   Ubuntu with clang++ and g++ alongside macOS, g++ chosen automatically when clang++ is missing.
 - **Function arguments are evaluated left to right** on every compiler, as in Python. g++ evaluated
