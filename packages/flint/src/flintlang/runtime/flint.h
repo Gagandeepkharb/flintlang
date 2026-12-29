@@ -5,6 +5,7 @@
 #pragma once
 #include <algorithm>
 #include <charconv>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -86,6 +87,7 @@ inline void maybe_flush() { if (g_out.size() > g_flush_at) flush_out(); }
 // In an extension, errors become Python exceptions instead of ending the process.
 struct FlintRaise { const char* kind; std::string msg; };
 [[noreturn]] inline void die(const char* kind, const char* msg) { throw FlintRaise{kind, msg}; }
+[[noreturn]] inline void die(const char* kind, const std::string& msg) { throw FlintRaise{kind, msg}; }
 [[noreturn]] inline void sys_exit(i64 code = 0) { throw FlintRaise{"SystemExit", std::to_string(code)}; }
 [[noreturn]] __attribute__((cold, noinline)) inline void beyond_native(const char* why) { throw FlintRaise{"FlintFallback", why}; }
 #else
@@ -94,6 +96,7 @@ struct FlintRaise { const char* kind; std::string msg; };
   fprintf(stderr, "%s: %s\n", kind, msg);
   exit(1);
 }
+[[noreturn]] inline void die(const char* kind, const std::string& msg) { die(kind, msg.c_str()); }
 [[noreturn]] inline void sys_exit(i64 code = 0) { flush_out(); exit((int)code); }
 void rerun_in_python(const char* why);
 // The program needs something only CPython does exactly (an int past 64 bits, ...). Under `flint run`,
@@ -911,8 +914,10 @@ template <class T, class U> bool contains(const Deque<T>& q, const U& x) {
 }
 
 // ---------- numbers
+// fdiv_ and fmod_ carry a trailing underscore: glibc declares fdiv(double, double),
+// so a plain fdiv overload does not compile with g++ on Linux.
 
-inline i64 fdiv(i64 a, i64 b) {
+inline i64 fdiv_(i64 a, i64 b) {
   if (b == 0) die("ZeroDivisionError", "integer division or modulo by zero");
   if (b == -1) return ck_neg(a);
   i64 q = a / b;
@@ -936,7 +941,7 @@ inline double fmod_(double a, double b) {
   else r = std::copysign(0.0, b);
   return r;
 }
-inline double fdiv(double a, double b) {
+inline double fdiv_(double a, double b) {
   if (b == 0) die("ZeroDivisionError", "float floor division by zero");
   double mod = std::fmod(a, b), div = (a - mod) / b;
   if (mod && ((b < 0) != (mod < 0))) div -= 1.0;
@@ -973,7 +978,9 @@ inline double f_pow(double x, double y) {
     if (x == 0 && y < 0) die("ZeroDivisionError", "0.0 cannot be raised to a negative power");
     if (x < 0 && y != std::floor(y)) beyond_native("a negative float to a fractional power is a complex number");
     double r = std::pow(x, y);
-    if (std::isinf(r)) die("OverflowError", "(34, 'Result too large')");
+    // CPython reports errno here, and its text differs by platform: "Result too large"
+    // on macOS, "Numerical result out of range" on Linux. Ask the C library, as CPython does.
+    if (std::isinf(r)) die("OverflowError", "(34, '" + std::string(std::strerror(ERANGE)) + "')");
     return r;
   }
   return std::pow(x, y);
@@ -1163,7 +1170,7 @@ inline Num n_add(Num a, Num b) { return n_fl(a, b) ? Num(a.f() + b.f()) : Num(ck
 inline Num n_sub(Num a, Num b) { return n_fl(a, b) ? Num(a.f() - b.f()) : Num(ck_sub(a.i, b.i)); }
 inline Num n_mul(Num a, Num b) { return n_fl(a, b) ? Num(a.f() * b.f()) : Num(ck_mul(a.i, b.i)); }
 inline double n_div(Num a, Num b) { return n_fl(a, b) ? tdiv(a.f(), b.f()) : idiv(a.i, b.i); }
-inline Num n_fdiv(Num a, Num b) { return n_fl(a, b) ? Num(fdiv(a.f(), b.f())) : Num(fdiv(a.i, b.i)); }
+inline Num n_fdiv(Num a, Num b) { return n_fl(a, b) ? Num(fdiv_(a.f(), b.f())) : Num(fdiv_(a.i, b.i)); }
 inline Num n_mod(Num a, Num b) { return n_fl(a, b) ? Num(fmod_(a.f(), b.f())) : Num(fmod_(a.i, b.i)); }
 inline Num n_pow(Num a, Num b) {  // int ** negative int is float ** float in CPython
   if (n_fl(a, b) || b.i < 0) return Num(f_pow(a.f(), b.f()));
@@ -1172,7 +1179,7 @@ inline Num n_pow(Num a, Num b) {  // int ** negative int is float ** float in CP
 inline Num n_neg(Num a) { return a.t == 2 ? Num(-a.d) : Num(ck_neg(a.i)); }
 inline Num n_pos(Num a) { return a.t == 2 ? a : Num(a.i); }  // +True is 1
 inline Num iabs(Num a) { return a.t == 2 ? Num(std::fabs(a.d)) : Num(iabs(a.i)); }
-inline Num fdiv(Num a, Num b) { return n_fdiv(a, b); }
+inline Num fdiv_(Num a, Num b) { return n_fdiv(a, b); }
 inline Num fmod_(Num a, Num b) { return n_mod(a, b); }
 inline i64 f2i(Num a) { return a.t == 2 ? f2i(a.d) : a.i; }
 inline i64 n_floor(Num a) { return a.t == 2 ? f2i(std::floor(a.d)) : a.i; }
@@ -2398,13 +2405,23 @@ inline int flint_start() {
   flush_out();
   return 0;
 #endif
-  pthread_attr_t a;
-  pthread_attr_init(&a);
-  pthread_attr_setstacksize(&a, (size_t)1 << 30);
-  if (getenv("FLINT_RERUN")) g_flush_at = (size_t)64 << 20;
-  pthread_t t;
-  pthread_create(&t, &a, flint_thread, nullptr);
-  pthread_join(t, nullptr);
+  // 1 GB of stack is virtual until touched, but some Linux setups refuse a thread that
+  // large. Step down rather than fail, and run on this thread if no thread will start.
+  for (size_t stack : {(size_t)1 << 30, (size_t)256 << 20, (size_t)64 << 20, (size_t)8 << 20}) {
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, stack);
+    if (getenv("FLINT_RERUN")) g_flush_at = (size_t)64 << 20;
+    pthread_t t;
+    int started = pthread_create(&t, &a, flint_thread, nullptr);
+    pthread_attr_destroy(&a);
+    if (started == 0) {
+      pthread_join(t, nullptr);
+      flush_out();
+      return 0;
+    }
+  }
+  flint_main();
   flush_out();
   return 0;
 }

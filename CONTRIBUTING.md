@@ -15,9 +15,10 @@ minimal program and what `python3` and `flint run` each print.
 
 ## Setup
 
-You need macOS with the Xcode command line tools (`clang++`) and [uv](https://docs.astral.sh/uv/).
-Linux support is in review ([#11](https://github.com/okarin1511/flintlang/pull/11)); until it lands,
-macOS is the only platform CI checks.
+You need macOS or Linux with `clang++` and [uv](https://docs.astral.sh/uv/). On macOS, `clang++`
+comes with the Xcode command line tools. On Linux, `g++` works too: set `FLINT_CXX=g++` to choose
+it, and Flint falls back to `g++` on its own when `clang++` is not installed. CI runs the full
+suite on macOS with `clang++` and on Ubuntu with both `clang++` and `g++`.
 
 ```
 make setup    # creates .venv (Python 3.13 by default; PYTHON_VERSION=3.12 make setup to change)
