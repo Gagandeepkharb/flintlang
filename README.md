@@ -226,6 +226,12 @@ against rouge-score's (`make bench-rouge`). Install with `pip install rouge-flin
 - **Checked against rouge-score's own tests:** its five test files, including the comparisons with
   ROUGE-1.5.5, pass with `rouge_flint.patch()` applied (45 passed, `make test-rouge-upstream`).
 
+## Built with Flint
+
+- **[latch](https://github.com/okarin1511/latch)**: a deterministic command layer for voice agents on
+  macOS. Its matcher is plain Python that Flint compiles whole: about 49,000 utterances a second
+  against 2,500 on CPython, the same rankings on every input.
+
 ## Honest limits
 
 - **macOS and Linux.** CI runs the full test suite on macOS with clang++ and on Ubuntu with both
