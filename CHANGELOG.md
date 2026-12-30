@@ -6,7 +6,30 @@ same version. The rule behind most entries: every observable difference from CPy
 
 ## [Unreleased]
 
+### Added
+
+- **Non-ASCII text compiles natively**, with CPython's semantics. Native strings are UTF-8 (valid,
+  checked where text enters); `len`, indexing, slicing, iteration, `find` positions, widths and
+  padding count code points, with a cached index for long strings, and ASCII text keeps the byte
+  path. Case mapping (full mappings, final sigma) and the `is*()` methods use Unicode tables
+  generated from the running Python's own str methods, checked against python3 for every code point.
+  `encode`/`decode` with UTF-8, ASCII and Latin-1; non-ASCII `str` arguments in hybrid mode and `@jit`.
+  Word statistics over 27 MB of multilingual text (`packages/flint/examples/unicode/words.py`, Apple
+  M4 Pro, best of 5): python3 1.45 s, `flint run` before (in CPython) 1.47 s, now 0.47 s natively (3.1x).
+  Still CPython, by rerun before any output: `int()`/`float()` of non-ASCII text, `chr()` of a
+  surrogate, other codecs, invalid UTF-8 input, and non-ASCII text when Python's stream or file
+  encoding is not UTF-8.
+- `make fuzz` generates non-ASCII text, and reports programs that compiled but reran in CPython.
+
 ### Fixed
+
+- `sys.stdin` keeps `\r` as it is, as Python's does (only files translate newlines).
+- Source files are read as Python reads them (UTF-8, or the coding line), whatever the locale.
+- `f"{-7:*=6}"` puts the fill after the sign; `'='` alignment on a str is a ValueError, and `"05"` on a
+  str pads with zeros on the right, as in Python.
+- `ord()` of a str of another length gives Python's message; `b[i]` out of range says "index out of
+  range"; `s[::0]` raises ValueError instead of looping.
+- A str position or width that may be a float runs in CPython instead of failing to compile.
 
 - Hybrid mode: a loop that assigns a variable only on some iterations, or that ran zero times, no longer
   raises `UnboundLocalError` when the loop is outlined; the variable keeps its value from before the loop.
