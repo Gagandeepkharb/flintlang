@@ -266,8 +266,10 @@ def test_rejected_function_is_not_rebuilt_every_run(tmp_path):
     # instead of compiling it again, with the reason in FLINT_REPORT_JSON. (json keeps the program hybrid.)
     log = tmp_path / "cxx.log"
     cxx = tmp_path / "cxx"
+    # a rejection: errors located in the generated file, as clang reports them
     cxx.write_text(f'#!/bin/sh\ncase "$*" in *c++-header*) exec clang++ "$@";; esac\necho x >> {log}\n'
-                   'echo "rejected" >&2\nexit 1\n')
+                   'for a in "$@"; do case "$a" in *.cpp) src="$a";; esac; done\n'
+                   'echo "$src:1:1: error: rejected" >&2\nexit 1\n')
     cxx.chmod(0o755)
     src = "import json\n\n\ndef f(n):\n    t = 0\n    for i in range(n):\n        t += i\n    return t\n\n\nprint(f(json.loads('10')))\n"
     (tmp_path / "prog.py").write_text(src)
@@ -283,6 +285,37 @@ def test_rejected_function_is_not_rebuilt_every_run(tmp_path):
     for entry in [json.loads(line) for line in out.read_text().splitlines()]:
         how = {fn["function"]: fn["how"] for fn in entry["functions"]}
         assert how["f"].startswith("python: internal error: RuntimeError: C++ backend rejected")
+
+
+def test_compiler_that_cannot_write_temp_files_is_not_remembered(tmp_path):
+    # clang failing for its own reasons (here an unwritable TMPDIR) has not judged the code: the program
+    # runs in Python and nothing is cached, so a later run with a good TMPDIR compiles natively.
+    bad = tmp_path / "ro"
+    bad.mkdir()
+    bad.chmod(0o555)
+    whole = tmp_path / "whole.py"
+    whole.write_text("t = 0\nfor i in range(10):\n    t += i\nprint(t)\n")
+    part = tmp_path / "part.py"  # json keeps it hybrid; f() alone compiles
+    part.write_text("import json\n\n\ndef f(n):\n    t = 0\n    for i in range(n):\n        t += i\n    return t\n\n\n"
+                    "print(f(json.loads('10')))\n")
+    cache = tmp_path / "cache"
+    for tmpdir in (str(bad), str(tmp_path)):
+        out = tmp_path / f"report-{os.path.basename(tmpdir)}.jsonl"
+        env = {**os.environ, "TMPDIR": tmpdir, "FLINT_CACHE": str(cache), "FLINT_REPORT_JSON": str(out)}
+        for p in (whole, part):
+            got = subprocess.run([sys.executable, "-m", "flintlang", "run", str(p)], capture_output=True, text=True,
+                                 env=env)
+            assert got.returncode == 0 and got.stdout == "45\n", got.stderr
+        if tmpdir == str(bad):
+            assert not list(cache.glob("*.unsupported"))
+            memos = [m.read_text() for m in cache.glob("run-*")]  # only part.py's: it imports json
+            assert len(memos) == 1 and "internal error" not in memos[0], memos
+            how = {f["function"]: f["how"] for e in map(json.loads, out.read_text().splitlines()) for f in e["functions"]}
+            assert how["f"].startswith("python: internal error: BackendUnavailable")
+    entries = [json.loads(line) for line in out.read_text().splitlines()]
+    assert entries[-1]["hybrid_why"] is not None  # part.py: the program, not f(), stays in CPython
+    assert {f["how"] for f in entries[-1]["functions"] if f["function"] == "f"} == {"native"}
+    assert [m for m in cache.glob("run-*") if open(m).read().startswith("native")]  # whole.py compiled whole
 
 
 @pytest.mark.parametrize("args", [["build"], ["emit"], ["build", "--web"]])

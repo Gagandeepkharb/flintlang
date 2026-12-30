@@ -102,6 +102,22 @@ class BackendError(Exception):
     """clang rejected generated C++: a Flint bug. `flint run` then runs the program in CPython instead."""
 
 
+class BackendUnavailable(OSError):
+    """The C++ compiler did not judge the generated code: it could not start or write its files (TMPDIR,
+    a full disk), was killed by a signal or timed out. Unlike a rejection, this may not happen again,
+    so nothing remembers it."""
+
+
+def cxx_failed(r, src, what):
+    """The error for a C++ compile `r` of `src` that failed: a rejection when the compiler ran and reported
+    errors located in the generated file, BackendUnavailable otherwise."""
+    lines = r.stderr.splitlines()
+    if r.returncode > 0 and any(line.startswith(src + ":") for line in lines):
+        return what(f"{src}):\n" + "\n".join(lines[:12]))
+    return BackendUnavailable(f"the C++ compiler failed without judging the code (exit {r.returncode}): "
+                              + " ".join(lines[:3]))
+
+
 class FlintError(Exception):
     def __init__(self, node, msg, fix=None):
         super().__init__(msg)
@@ -4142,7 +4158,7 @@ def build_ext(cpp, modname):
                         "-I", sysconfig.get_paths()["include"]] + flags + [src, "-o", so + ".tmp"],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        raise RuntimeError("C++ backend rejected extension code (" + src + "):\n" + "\n".join(r.stderr.splitlines()[:8]))
+        raise cxx_failed(r, src, lambda m: RuntimeError("C++ backend rejected extension code (" + m))
     os.replace(so + ".tmp", so)
     return so
 
@@ -4190,7 +4206,7 @@ def build(path, out):
             cmd += ["-I", os.path.dirname(RUNTIME)] + inc + ld
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
-            raise BackendError(f"the C++ backend rejected generated code ({src})\n" + "\n".join(r.stderr.splitlines()[:12]))
+            raise cxx_failed(r, src, lambda m: BackendError("the C++ backend rejected generated code (" + m))
         os.replace(cached + ".tmp", cached)
     if out:
         if os.path.exists(out):
@@ -4342,6 +4358,8 @@ def main(argv):
                     exe = build(path, None)
                     save_memo(memo, f"native\t{exe}")
                 except Exception as e:  # noqa: BLE001 - a compiler bug must not stop the program running
+                    import subprocess
+                    transient = isinstance(e, (OSError, subprocess.SubprocessError))  # a compiler that could not run
                     if not isinstance(e, FlintError):
                         sys.stderr.write(f"flint: internal error compiling {path}; it runs in Python (please report "
                                          f"it: https://github.com/okarin1511/flintlang/issues)\n  {type(e).__name__}: {e}\n")
@@ -4350,7 +4368,8 @@ def main(argv):
                     why = f"{path}:{e.line}: {e.msg}"
                     if os.environ.get("FLINT_REPORT") == "1":
                         sys.stderr.write(f"flint: whole program stays hybrid ({why})\n")
-                    save_memo(memo, f"hybrid\t{why}")
+                    if not transient:
+                        save_memo(memo, f"hybrid\t{why}")
                     exe = None
             if exe is None:
                 del os.environ["FLINT_RERUN"]
@@ -4377,6 +4396,9 @@ def main(argv):
         return 1
     except BackendError as e:
         sys.stderr.write(f"{path}: internal error: {e}\n")
+        return 2
+    except BackendUnavailable as e:
+        sys.stderr.write(f"{path}: error: {e}\n")
         return 2
 
 
