@@ -339,14 +339,15 @@ def measure_one(name, py, flint, src, cache, timeout, scale):
     cold = time.perf_counter() - t0
     reports = [json.loads(line) for line in open(report)] if os.path.exists(report) else []
     f2 = replay(name, work, flint, fbase, timeout)  # warm: the compiled code is cached
+    f3 = replay(name, work, flint, fbase, timeout)  # best of two, as for python3
     row["python_exit"] = p1[1]
     row["flint_exit"] = f1[1]
     row["deterministic"] = deterministic
-    row["identical"] = same(p1, f1, not deterministic) and same(p1, f2, not deterministic)
+    row["identical"] = all(same(p1, f, not deterministic) for f in (f1, f2, f3))
     if not row["identical"]:
         row["diff"] = first_diff(p1, f1 if not same(p1, f1, not deterministic) else f2, not deterministic)
     row["python_s"] = round(min(p1[3], p2[3]), 4)
-    row["flint_s"] = round(f2[3], 4)
+    row["flint_s"] = round(min(f2[3], f3[3]), 4)
     row["flint_cold_s"] = round(cold, 4)
     row["runs"] = len(p1[0])
     # What ran natively. No report line from a run means the whole program compiled and ran natively.
