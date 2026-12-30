@@ -206,8 +206,7 @@ the graph, and every row checks that the result equals NetworkX's. Timings vary 
 ## rouge-flint in detail
 
 Apple M-series, one fresh scorer over each test set, every score checked `==` (value and type)
-against rouge-score's (`make bench-rouge`). rouge-flint is not on PyPI yet: install it from this
-repo (`pip install ./packages/rouge-flint`).
+against rouge-score's (`make bench-rouge`). Install with `pip install rouge-flint`.
 
 | | CNN/DailyMail test, 11,490 pairs | | | arXiv test, 2,000 pairs | | |
 |---|---:|---:|---:|---:|---:|---:|
