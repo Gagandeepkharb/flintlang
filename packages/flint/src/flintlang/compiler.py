@@ -1815,6 +1815,10 @@ class Compiler:
             return mk("fileb" if mode is not None and "b" in mode.value else "file")
         if c == "next":
             t = A(0)
+            if kind(t) in ("file", "fileb"):
+                return mk("str" if kind(t) == "file" else "bytes")
+            if kind(t) not in (None, "iter"):
+                raise FlintError(n, f"next() of a {show(t)} is not in Flint v0")
             return None if kind(t) is None else arg(t, 0)
         if c == "divmod":
             ks = (kind(A(0)), kind(A(1)))
@@ -3715,7 +3719,7 @@ class Compiler:
         if c == "iter":
             return f"{self.ct(tv)}{{{self.g_aslist(args[0])}, 0}}"
         if c == "next":
-            return f"{G(0)}.next()"
+            return f"Bytes({G(0)}.next())" if kind(self.t(args[0])) == "fileb" else f"{G(0)}.next()"
         if c in ("sum", "min", "max", "any", "all"):
             return self.g_reduce(n, c, args, kw)
         if args and c in ("int", "float", "str", "bool") and kind(self.t(args[0])) == "py":

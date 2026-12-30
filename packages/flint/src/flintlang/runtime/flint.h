@@ -1898,6 +1898,11 @@ struct File {
     return Str(f->data.p + s, e - s);
   }
   List<Str> readlines() const { List<Str> r; while (has_line()) r.append(readline()); return r; }
+  Str next() const {  // next(f): one line, or StopIteration at the end
+    if (f->w) die("io.UnsupportedOperation", "not readable");
+    if (!has_line()) die("StopIteration", "");
+    return readline();
+  }
   void write(Str s) const {
     if (!f->w) die("io.UnsupportedOperation", "file not open for writing");
     f->buf.append(s.p, (size_t)s.n);
