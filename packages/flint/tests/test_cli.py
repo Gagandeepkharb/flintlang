@@ -1,4 +1,5 @@
 """`flint run` on programs that fail or exit: same exit code and error as CPython, without Flint's own frames."""
+import json
 import os
 import subprocess
 import sys
@@ -359,3 +360,37 @@ def test_comparing_objects_python_cannot_order_fails_like_python(tmp_path, src):
     got = run(["-m", "flintlang", "run"], tmp_path, src)
     assert (got.returncode, got.stdout) == (want.returncode, want.stdout) and want.returncode == 1
     assert got.stderr.splitlines()[-1] == want.stderr.splitlines()[-1]
+
+
+def test_json_report_says_why_each_function_stays_in_python(tmp_path):
+    # FLINT_REPORT_JSON appends one line per run: why the program is hybrid, and every function's outcome,
+    # including calls whose arguments have no native type (they used to be skipped silently).
+    # (json keeps the program hybrid.)
+    src = ("import json\n\n\nclass P:\n    def __init__(self, x):\n        self.x = x\n\n\n"
+           "def total(ps):\n    t = 0\n    for p in ps:\n        t += p.x\n    return t\n\n\n"
+           "def digits(n):\n    k = 0\n    while n:\n        n //= 10\n        k += 1\n    return k\n\n\n"
+           "def squares(k):\n    return sum(i * i for i in range(k))\n\n\n"
+           "print(total([P(1), P(2)]), digits(10 ** 30), squares(json.loads('10')))\n")
+    (tmp_path / "prog.py").write_text(src)
+    out = tmp_path / "report.jsonl"
+    got = subprocess.run([sys.executable, "-m", "flintlang", "run", str(tmp_path / "prog.py")], capture_output=True,
+                         text=True, env={**os.environ, "FLINT_REPORT_JSON": str(out)})
+    assert got.stdout == "3 31 285\n"
+    (entry,) = [json.loads(line) for line in out.read_text().splitlines()]
+    assert entry["rerun_why"] is None and "prog.py" in entry["hybrid_why"]
+    how = {f["function"]: f["how"] for f in entry["functions"]}
+    assert how["total"] == "python: argument 1 is a list holding a P"
+    assert how["digits"] == "python: argument 1 is an int beyond 64 bits"
+    assert how["squares"] == "native"
+
+
+def test_json_report_records_a_rerun_in_python(tmp_path):
+    # The whole program compiles; the native run meets an int past 64 bits and starts over in CPython.
+    src = "import sys\nx = int(sys.stdin.read())\nfor i in range(70):\n    x = x * 2\nprint(x)\n"
+    (tmp_path / "prog.py").write_text(src)
+    out = tmp_path / "report.jsonl"
+    got = subprocess.run([sys.executable, "-m", "flintlang", "run", str(tmp_path / "prog.py")], input="3\n",
+                         capture_output=True, text=True, env={**os.environ, "FLINT_REPORT_JSON": str(out)})
+    assert got.stdout == f"{3 * 2 ** 70}\n"
+    (entry,) = [json.loads(line) for line in out.read_text().splitlines()]
+    assert "64 bits" in entry["rerun_why"] and entry["hybrid_why"] is None

@@ -8,6 +8,7 @@ CPython: a function that mutates its arguments or shares mutable globals, non-AS
 beyond 64 bits (checked on every operation), or any construct Flint cannot compile.
 
   flint run app.py [args]      FLINT_REPORT=1 prints what ran natively, and why not
+                               FLINT_REPORT_JSON=path appends the same, as one JSON line per run
 
 Library code uses the same machinery through `@flintlang.jit`.
 """
@@ -26,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MUTATORS = {"append", "extend", "insert", "pop", "remove", "sort", "reverse", "clear", "add", "discard",
             "update", "setdefault", "popleft", "appendleft", "__setitem__"}
 REPORT = os.environ.get("FLINT_REPORT") == "1"
+REPORT_JSON = os.environ.get("FLINT_REPORT_JSON")
 _RUNTIME_HASH = flintc.version_hash()
 
 
@@ -114,6 +116,25 @@ def type_sig(v):
         parts = [type_sig(x) for x in v]
         return None if None in parts else "tuple[" + ", ".join(parts) + "]"
     return None
+
+
+def unsupported_value(v):
+    """Why a runtime value has no native type (type_sig gave None), for the hybrid report."""
+    if isinstance(v, str):
+        return "a non-ASCII str"
+    if isinstance(v, int):
+        return "an int beyond 64 bits"
+    if v is None:
+        return "None"
+    if type(v) in (list, set, dict, tuple, Frozen):
+        if not v:
+            return f"an empty {type(v).__name__}"
+        for x in (v.items() if type(v) is dict else v):
+            for y in (x if type(v) is dict else (x,)):
+                if type_sig(y) is None:
+                    return f"a {type(v).__name__} holding {unsupported_value(y)}"
+        return f"a {type(v).__name__} of mixed types"
+    return f"a {type(v).__name__}"
 
 
 def has_loop(fn):
@@ -439,6 +460,11 @@ class Hybrid:
                 return fn(*args, **kw)
             sig = tuple(type_sig(a) for a in args)
             if None in sig:
+                if REPORT or REPORT_JSON:
+                    i = sig.index(None)
+                    shown = tuple(s or "?" for s in sig)
+                    if (name, shown) not in hybrid.report:
+                        hybrid.report[(name, shown)] = f"python: argument {i + 1} is {unsupported_value(args[i])}"
                 return fn(*args)
             impl = cache.get(sig, False)
             if impl:
@@ -533,6 +559,8 @@ def main(argv):
         sys.exit(1)
     finally:
         sys.stdout.flush()
+        if REPORT_JSON:
+            write_json_report(h, path)
         if REPORT:
             for (name, sig), how in sorted(h.report.items()):
                 if name in h.loops:
@@ -540,6 +568,27 @@ def main(argv):
                     sys.stderr.write(f"flint: {fn}: loop at line {line} ({', '.join(sig)}) -> {how}\n")
                 else:
                     sys.stderr.write(f"flint: {name}({', '.join(sig)}) -> {how}\n")
+
+
+def write_json_report(h, path):
+    """One JSON line: why the program is not running as one native binary, and each function's outcome."""
+    hybrid_why = None
+    try:
+        with open(flintc.run_memo(path)) as f:
+            how, _, what = f.read().partition("\t")
+        hybrid_why = what if how == "hybrid" else None
+    except OSError:
+        pass
+    funcs = []
+    for (name, sig), how in sorted(h.report.items()):
+        fn, line = h.loops.get(name, (name, None))
+        funcs.append({"function": fn, "loop_line": line, "sig": list(sig), "how": how})
+    entry = {"rerun_why": os.environ.get("FLINT_RERUN_WHY"), "hybrid_why": hybrid_why, "functions": funcs}
+    try:
+        with open(REPORT_JSON, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError as e:
+        sys.stderr.write(f"flint: cannot write FLINT_REPORT_JSON ({e})\n")
 
 
 if __name__ == "__main__":
