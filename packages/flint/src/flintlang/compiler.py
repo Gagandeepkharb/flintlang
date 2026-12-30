@@ -467,6 +467,7 @@ class Compiler:
         self.scopes = []
         self.final = False
         self.tmp = 0
+        self.held = {}  # id(node) -> the C++ temporary already holding its value (chained comparisons)
         self.ext = None     # extension mode: (module name, [exported function names])
         self.non_ascii = False  # a str literal holds non-ASCII text
         self.pymods = {}    # local name -> Python module, e.g. np -> numpy
@@ -3102,6 +3103,8 @@ class Compiler:
         return f"truthy({self.g(n)})"
 
     def g(self, n):
+        if id(n) in self.held:
+            return self.held[id(n)]
         tv = self.t(n)
         if isinstance(n, ast.Constant):
             v = n.value
@@ -3183,12 +3186,25 @@ class Compiler:
             pyops = {ast.Eq: "Py_EQ", ast.NotEq: "Py_NE", ast.Lt: "Py_LT", ast.LtE: "Py_LE", ast.Gt: "Py_GT", ast.GtE: "Py_GE"}
             return f"py_cmp({pyops[type(n.ops[0])]}, {self.g(n.left)}, {self.g(n.comparators[0])})"
         if isinstance(n, ast.Compare):
-            parts = []
+            if len(n.ops) == 1:
+                return self.g_cmp(n.ops[0], n.left, n.comparators[0])
+            # a < b < c: each operand once, left to right, stopping at the first false comparison.
+            # Operands other than names, constants and their attributes go in a temporary when first evaluated.
+            def pure(x):
+                return isinstance(x, (ast.Name, ast.Constant)) or (isinstance(x, ast.Attribute) and pure(x.value))
+            code = []
             left = n.left
-            for op, right in zip(n.ops, n.comparators):
-                parts.append(self.g_cmp(op, left, right))
+            for i, (op, right) in enumerate(zip(n.ops, n.comparators)):
+                for x in ([left] if i == 0 else []) + ([right] if i + 1 < len(n.ops) else []):
+                    if not pure(x):
+                        v = self.fresh("_c")
+                        code.append(f"auto {v} = {self.g(x)};")
+                        self.held[id(x)] = v
+                code.append(f"if (!({self.g_cmp(op, left, right)})) return false;")
                 left = right
-            return "(" + " && ".join(parts) + ")" if len(parts) > 1 else parts[0]
+            for x in [n.left] + n.comparators:
+                self.held.pop(id(x), None)
+            return "([&]() -> bool { " + " ".join(code) + " return true; }())"
         if isinstance(n, ast.IfExp):
             ct = self.ct(tv)
             return f"({self.truth(n.test)} ? ({ct})({self.g(n.body)}) : ({ct})({self.g(n.orelse)}))"
@@ -3392,7 +3408,7 @@ class Compiler:
             return f"(!{code})" if isinstance(op, ast.NotIn) else code
         if isinstance(op, (ast.In, ast.NotIn)):
             how = self.itk.get(id(r))
-            if isinstance(r, ast.Call) and self.canonical(r.func) == "range":
+            if isinstance(r, ast.Call) and self.canonical(r.func) == "range" and id(r) not in self.held:
                 if kind(self.t(l)) not in ("int", "bool"):
                     raise FlintError(l, f"`in range(...)` of a {show(self.t(l))} is not in Flint v0")
                 args = [self.g(x) for x in r.args]
@@ -3456,7 +3472,8 @@ class Compiler:
                 if isinstance(lit, ast.Constant) and isinstance(lit.value, str) and len(lit.value.encode()) == 1 \
                         and kind(self.t(x)) == "str":
                     ch = f"(char){lit.value.encode()[0]}"
-                    if isinstance(x, ast.Subscript) and not isinstance(x.slice, ast.Slice) and kind(self.t(x.value)) == "str":
+                    if isinstance(x, ast.Subscript) and not isinstance(x.slice, ast.Slice) and kind(self.t(x.value)) == "str" \
+                            and id(x) not in self.held:
                         code = f"(s_ord_at({self.g(x.value)}, {self.g(x.slice)}) == (unsigned char){ch})"
                     else:
                         code = f"is_ch({self.g(x)}, {ch})"
