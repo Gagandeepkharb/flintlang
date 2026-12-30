@@ -3385,6 +3385,15 @@ class Compiler:
                 args = [self.g(x) for x in r.args]
                 lo, hi = ("0", args[0]) if len(args) == 1 else (args[0], args[1])
                 code = f"([&]() {{ i64 _v = {a}; return _v >= {lo} && _v < {hi}; }}())"
+            elif kind(self.t(r)) == "tuple":
+                # C++ == matches Python's only within ints and bools, or within strs (a float NaN is
+                # `in` a tuple holding that same object, by identity).
+                group = {"int": "int", "bool": "int", "str": "str"}
+                kinds = {group.get(kind(x)) for x in find(self.t(r)).t.a} | {group.get(kind(self.t(l)))}
+                if None in kinds or len(kinds) > 1:
+                    raise FlintError(l, f"`in` of a {show(self.t(l))} in a {show(self.t(r))} is not in Flint v0")
+                x, t = self.fresh("_x"), self.fresh("_t")  # Python evaluates the left side first
+                code = f"([&]() {{ auto {x} = {a}; auto {t} = {b}; return contains({t}, {x}); }}())"
             else:
                 code = f"contains({b}, {a})"
             return f"(!{code})" if isinstance(op, ast.NotIn) else code

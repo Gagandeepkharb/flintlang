@@ -1090,6 +1090,9 @@ template <class T, class U> bool contains(const List<T>& l, const U& x) {
   for (auto& y : *l.v) if ((T)y == x) return true;
   return false;
 }
+template <class... Ts, class U> bool contains(const std::tuple<Ts...>& t, const U& x) {
+  return std::apply([&](const auto&... y) { return ((y == x) || ...); }, t);
+}
 template <class K, class V, class U> bool contains(const Dict<K, V>& d, const U& x) { return d.has(x); }
 template <class T, class U> bool contains(const Set<T>& s, const U& x) { return s.has(x); }
 template <class T, class U> bool contains(const Deque<T>& q, const U& x) {
