@@ -10,6 +10,8 @@ same version. The rule behind most entries: every observable difference from CPy
 
 - Hybrid mode: a loop that assigns a variable only on some iterations, or that ran zero times, no longer
   raises `UnboundLocalError` when the loop is outlined; the variable keeps its value from before the loop.
+- `flint build` and `flint emit` on a missing file or a directory print one line, like `python3`, and
+  exit 2 instead of showing a traceback (#24, by @Gagandeepkharb).
 
 ## [0.1.1] - 2026-12-29
 
