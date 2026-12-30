@@ -66,7 +66,7 @@ rouge_flint.patch()   # every rouge_score RougeScorer, including Hugging Face ev
 |---|---|
 | **Python-exact ints** | Native ints never wrap. `**`, `<<`, `//`, `%`, `int()` and `math` are checked, and an int past 64 bits reruns the program in CPython before any output is seen. |
 | **Python-exact floats** | `round(2.675, 2)` is `2.67`, `int / int` and int-vs-float compares are correctly rounded, `math` raises Python's errors, and `sum()` is CPython's compensated sum. |
-| **Python-exact text and containers** | `bytes` is its own type, non-ASCII text stays in CPython, sets use CPython's own hash table (so they print in the same order), and `heapq` builds the same heap list. |
+| **Python-exact text and containers** | `bytes` is its own type, `str` is UTF-8 counted by code point, sets use CPython's own hash table (so they print in the same order), and `heapq` builds the same heap list. |
 | **Weighted nx-flint** | `betweenness_centrality(weight=)` and `closeness_centrality(distance=)` run Dijkstra natively, settling nodes in NetworkX's order: 29–33x, identical results. |
 | **More algorithms** | `connected_components`, `single_source_` and `all_pairs_shortest_path_length`, `square_clustering`, with the same iteration order and value types as NetworkX. |
 | **Loop outlining** | A function that can't compile whole (a `try`, a class, a library call) no longer keeps its hot loops in Python: each safe loop compiles on its own. 0.267s to 0.055s on the outlining benchmark. |
@@ -92,7 +92,7 @@ flowchart LR
     B -- no --> D[CPython runs it]
     D --> E[each function with a loop compiles natively on its first call, for the types it gets]
     D --> G[a function that can't compile: its safe loops compile on their own]
-    E -- "an int past 64 bits, non-ASCII text, a mutated argument" --> F[that call runs in Python]
+    E -- "an int past 64 bits, a mutated argument" --> F[that call runs in Python]
 ```
 
 - **Whole programs** that fit the typed subset compile to one binary (C++ via clang++ or g++, about
@@ -244,9 +244,14 @@ against rouge-score's (`make bench-rouge`). Install with `pip install rouge-flin
   them runs in CPython: correct, but not faster. Loop outlining still compiles the loops around them.
 - **An uncaught exception in native code prints Python's last traceback line** (and exits with 1),
   not the whole traceback; in hybrid mode the traceback is Python's own.
-- **Big ints and non-ASCII text run in CPython.** Native ints are 64-bit and native strings are ASCII.
-  `flint run` notices and reruns the program in CPython before any output is seen; a standalone
-  `flint build` binary stops with an `OverflowError` instead of printing a wrong number.
+- **Big ints run in CPython.** Native ints are 64-bit. `flint run` notices and reruns the program in
+  CPython before any output is seen; a standalone `flint build` binary stops with an `OverflowError`
+  instead of printing a wrong number.
+- **A few things on non-ASCII text run in CPython the same way.** Native strings are UTF-8 with Python's
+  semantics: length, indexing and slicing by code point, and case mapping and `is*()` from the running
+  Python's own Unicode tables. Still CPython's: `int()`/`float()` of non-ASCII text (Unicode digits),
+  `chr()` of a surrogate, codecs other than UTF-8, ASCII and Latin-1, invalid UTF-8 input, and any
+  non-ASCII text when Python's stream or file encoding is not UTF-8 (`PYTHONIOENCODING`, a Latin-1 locale).
 - **Sets of strings iterate in an order of their own.** CPython's string-set order changes on every
   run anyway (hash randomisation); sets of ints, floats and tuples match CPython exactly.
 - **The first call compiles,** which takes a few seconds per kernel. Builds are cached in `~/.cache/flint`.

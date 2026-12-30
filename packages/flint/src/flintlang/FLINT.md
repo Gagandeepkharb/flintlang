@@ -10,7 +10,7 @@ native code. Do not micro-optimise: no `bytearray` tricks, no slice-assignment s
 - Every variable, list element and dict value has one type, inferred from use. `x = 0` then
   `x = "a"` is an error. Numbers mix as in Python: `x = 0` then `x += 0.5` is the int 0 before
   and a float after, and `[1, 2.5]` keeps both as they are.
-- `int` is 64-bit in native code; past that, `flint run` reruns the program in CPython before any output is seen (a standalone binary stops with an error). Sets iterate in the same order as CPython's. `str` is ASCII text in native code: non-ASCII literals keep a function in CPython, and non-ASCII input makes `flint run` rerun the program in CPython.
+- `int` is 64-bit in native code; past that, `flint run` reruns the program in CPython before any output is seen (a standalone binary stops with an error). Sets iterate in the same order as CPython's. `str` is Unicode text as in Python (UTF-8 inside; `len`, indexing and slicing count characters; `upper`, `isalpha` and the rest follow Python's Unicode tables). `int()`/`float()` of non-ASCII text, `chr()` of a surrogate and encodings other than UTF-8, ASCII and Latin-1 make `flint run` rerun the program in CPython.
 - An empty `[]`, `{}` or `set()` gets its type from later use; annotate if it is never filled: `xs: list[int] = []`.
 - Functions are top-level `def`s. Parameter types are inferred from the calls.
 - Classes are top-level: a plain class whose `__init__` sets every attribute (attributes are the ones
