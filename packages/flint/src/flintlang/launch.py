@@ -89,8 +89,15 @@ def print_exception(e):
         if t is None or id(t) in seen:
             continue
         seen.add(id(t))
-        t.stack = traceback.StackSummary.from_list(
-            [f for f in t.stack if not os.path.abspath(f.filename).startswith(HERE + os.sep)])
+        frames = []
+        for f in t.stack:
+            if os.path.abspath(f.filename).startswith(HERE + os.sep):
+                continue
+            if f.name.startswith("__flint_") and frames and frames[-1].filename == f.filename:
+                # A loop outlined into its own function: one frame, the function's, at the loop's line.
+                f.name = frames.pop().name
+            frames.append(f)
+        t.stack = traceback.StackSummary.from_list(frames)
         todo += [t.__cause__, t.__context__] + list(getattr(t, "exceptions", None) or [])
     sys.stderr.write("".join(te.format()))
 

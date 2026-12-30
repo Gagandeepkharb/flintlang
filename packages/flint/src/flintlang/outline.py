@@ -11,6 +11,10 @@ loop too (so a loop that runs zero times leaves it as Python would). A function 
 scope (def, lambda, class) or declares nonlocal keeps all its loops: the nested scope can share the
 function's variables as cells, which an outlined loop would see only as copies. Containers it mutates are caught
 later by hybrid's mutation check, which keeps such a loop in CPython.
+
+A program's own top-level loops (also inside `if __name__ == "__main__":`) are outlined the same way, with
+the module's variables as inputs and outputs, under the stricter rules of `ModuleOutliner`: module
+variables are globals that functions can read or rebind while the loop runs.
 """
 import ast
 
@@ -40,9 +44,47 @@ def stored(node):
     return out
 
 
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
 def loaded(node):
-    """Names a statement or expression reads (comprehension variables count, conservatively)."""
-    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    """Names a statement or expression reads from its scope when it runs: not a comprehension's own
+    variables inside it, a lambda's parameters inside the lambda, or anything in the body of a def."""
+    out = set()
+
+    def walk(n, hidden):
+        if isinstance(n, COMPREHENSIONS):
+            for g in n.generators:
+                walk(g.iter, hidden)
+                hidden = hidden | targets(g.target)
+                for c in g.ifs:
+                    walk(c, hidden)
+            for part in (n.key, n.value) if isinstance(n, ast.DictComp) else (n.elt,):
+                walk(part, hidden)
+            return
+        if isinstance(n, ast.Lambda):
+            a = n.args
+            for d in a.defaults + [d for d in a.kw_defaults if d is not None]:
+                walk(d, hidden)
+            walk(n.body, hidden | {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
+                                   if x is not None})
+            return
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):  # the body runs later, when it is called
+            a = n.args
+            for x in n.decorator_list + a.defaults + [n.returns] + [x.annotation for x in
+                     a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg] if x is not None]:
+                if x is not None:
+                    walk(x, hidden)
+            for d in a.kw_defaults:
+                if d is not None:
+                    walk(d, hidden)
+            return
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in hidden:
+            out.add(n.id)
+        for c in ast.iter_child_nodes(n):
+            walk(c, hidden)
+    walk(node, frozenset())
+    return out
 
 
 def targets(t):
@@ -145,10 +187,14 @@ class Outliner:
                 self.block(s.orelse, bound, rest)
             bound = definitely_assigned([s], bound)
 
+    def forbidden(self, node):
+        """Whether `node`, inside a loop, keeps the loop where it is."""
+        return isinstance(node, FORBIDDEN)
+
     def qualifies(self, loop, bound, after):
         """(inputs, outputs) if moving `loop` into its own function changes nothing, else None."""
         for n in ast.walk(loop):
-            if isinstance(n, FORBIDDEN):
+            if self.forbidden(n):
                 return None
         assigned = stored(loop) & self.locals
         if assigned & self.declared:
@@ -201,3 +247,144 @@ class Outliner:
 def outline(fn):
     """Rewrites FunctionDef `fn` in place; returns [(synthetic FunctionDef, loop line)]."""
     return [(f, loop.lineno) for f, _, loop in Outliner(fn).run()]
+
+
+CONSUMERS = {"sum", "any", "all", "min", "max", "sorted", "list", "tuple", "set", "frozenset", "dict"}
+
+
+def free_names(scope):
+    """The names a function, lambda, class body or comprehension reads or rebinds from outside itself."""
+    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        a = scope.args
+        local = {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg] if x is not None}
+        body = scope.body if isinstance(scope.body, list) else [scope.body]
+    elif isinstance(scope, ast.ClassDef):
+        local, body = set(), scope.body
+    else:  # a comprehension
+        local, body = set(), [scope]
+    inner, nested, declared = [], [], set()
+    todo = list(body) if not isinstance(scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)) else \
+        list(ast.iter_child_nodes(scope))
+    while todo:
+        n = todo.pop()
+        if isinstance(n, SCOPES + (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            nested.append(n)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                local.add(n.name)
+            continue
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            declared |= set(n.names)
+        if isinstance(n, ast.comprehension):
+            local |= targets(n.target)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            local.add(n.id)
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            local |= {(x.asname or x.name).split(".")[0] for x in n.names}
+        inner.append(n)
+        todo += list(ast.iter_child_nodes(n))
+    local -= declared
+    free = {n.id for n in inner if isinstance(n, ast.Name) and n.id not in local} | declared
+    for n in nested:
+        # A class body's names are not visible to the functions inside it.
+        free |= free_names(n) - (set() if isinstance(scope, ast.ClassDef) else local)
+    return free
+
+
+def module_scope(stmts):
+    """The statements and expressions that run in the module's own scope: everything but the bodies of
+    functions, lambdas and classes (whose decorators, defaults and bases do run there)."""
+    out = []
+    todo = list(stmts)
+    while todo:
+        n = todo.pop()
+        out.append(n)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            todo += n.decorator_list + n.args.defaults + [d for d in n.args.kw_defaults if d is not None]
+        elif isinstance(n, ast.ClassDef):
+            todo += n.decorator_list + n.bases + [k.value for k in n.keywords]
+        elif isinstance(n, ast.Lambda):
+            todo += n.args.defaults + [d for d in n.args.kw_defaults if d is not None]
+        else:
+            todo += list(ast.iter_child_nodes(n))
+    return out
+
+
+class ModuleOutliner(Outliner):
+    """Loops at the top level of a program, and in its top-level ifs (`if __name__ == "__main__":`).
+
+    The module's variables are globals, which other code can see while the loop runs, so on top of the
+    rules for a function's loops: no function, lambda, class or generator expression outside the loop reads
+    a name the loop assigns as a global (called mid-loop, it would see the old value); no name the loop
+    reads or assigns is declared global anywhere (a function could rebind it mid-loop); the loop rebinds no
+    import, def or class; the program never reaches its globals dynamically (globals(), vars(),
+    sys.modules, a __dict__); a name `del`eted later is an output; a loop may read the stdin only if
+    nothing else in the program does and it runs once. Inside the loop, a lambda may only be the key= of
+    sorted(), min(), max() or .sort(), and a generator expression only the argument of a builtin that uses
+    it up (sum(), any(), "".join(), ...): nothing that could run after the loop, seeing its variables.
+    """
+
+    def __init__(self, tree):
+        self.fn = type("Module", (), {"name": "module", "body": tree.body})
+        self.params = set()
+        scope = module_scope(tree.body)
+        self.defined = {n.name for n in scope if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+        self.defined |= {(a.asname or a.name).split(".")[0] for n in scope
+                         if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        own = {id(t) for n in scope if isinstance(n, ast.comprehension) for t in ast.walk(n.target)}
+        stores = {n.id for n in scope if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))
+                  and id(n) not in own}  # a comprehension's variables are its own
+        self.locals = stores - self.defined
+        self.global_names = {name for n in ast.walk(tree) if isinstance(n, ast.Global) for name in n.names}
+        # Functions, lambdas, classes and generator expressions run later, and read module variables then.
+        self.scopes = [n for n in scope if isinstance(n, SCOPES + (ast.GeneratorExp,))]
+        self.declared = self.global_names
+        self.immediate = set()  # lambdas and generator expressions that a builtin uses up on the spot
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and self.consumes(n):
+                self.immediate |= {id(a) for a in n.args if isinstance(a, ast.GeneratorExp)}
+                self.immediate |= {id(k.value) for k in n.keywords if k.arg == "key" and isinstance(k.value, ast.Lambda)}
+        self.dynamic = any(isinstance(n, ast.Name) and n.id in DYNAMIC or
+                           isinstance(n, ast.Attribute) and n.attr in ("modules", "__dict__") for n in ast.walk(tree))
+        self.cells = False
+        self.stdin = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "stdin" or
+                      isinstance(n, ast.Name) and n.id in ("input", "stdin")]
+        # Loops inside other loops (which then stayed in Python) may run many times.
+        self.nested = {id(n) for s in ast.walk(tree) if isinstance(s, (ast.For, ast.While))
+                       for n in ast.walk(s) if n is not s and isinstance(n, (ast.For, ast.While))}
+        self.loops = []
+
+    def consumes(self, call):
+        """A call of a builtin that uses up a generator argument and its key= function before returning."""
+        f = call.func
+        if isinstance(f, ast.Attribute):
+            return f.attr in ("join", "sort")
+        return isinstance(f, ast.Name) and f.id in CONSUMERS and f.id not in self.locals | self.defined
+
+    def forbidden(self, node):
+        if isinstance(node, (ast.Lambda, ast.GeneratorExp)):
+            return id(node) not in self.immediate  # one that could be kept and run after the loop
+        return super().forbidden(node)
+
+    def qualifies(self, loop, bound, after):
+        names = stored(loop)
+        inside = {id(n) for n in ast.walk(loop)}
+        if names & set().union(*[free_names(s) for s in self.scopes if id(s) not in inside | self.immediate]):
+            return None  # code that may run while the loop runs reads what it assigns
+        if names & self.defined or (names | loaded(loop)) & self.global_names:
+            return None
+        reads_stdin = [n for n in self.stdin if id(n) in inside]
+        if reads_stdin and (len(reads_stdin) != len(self.stdin) or id(loop) in self.nested):
+            return None
+        q = super().qualifies(loop, bound, after)
+        if q is None:
+            return None
+        deleted = {t.id for stmts in after for s in stmts for n in ast.walk(s) if isinstance(n, ast.Delete)
+                   for t in n.targets if isinstance(t, ast.Name)}
+        if (deleted & names) - set(q[1]):
+            return None
+        return q
+
+
+def outline_module(tree):
+    """Rewrites Module `tree` in place (its loops become calls); returns [(synthetic FunctionDef, loop line)]."""
+    return [(f, loop.lineno) for f, _, loop in ModuleOutliner(tree).run()]

@@ -690,18 +690,39 @@ def main(argv):
     h.globals = g
     h.outlining = os.environ.get("FLINT_OUTLINE", "1") != "0"
     h.adaptive = os.environ.get("FLINT_ADAPT", "1") != "0"
+    loops = []
+    if h.outlining:
+        from flintlang import outline
+        try:
+            loops = outline.outline_module(tree)  # the program's own loops, as calls of synthetic functions
+        except Exception as e:  # noqa: BLE001 - a Flint bug must not break the program: run it as written
+            h.internal("<module>", (), e)
+            tree = ast.parse(src, filename=path)
     body = []
     for s in tree.body:
         body.append(s)
         if isinstance(s, ast.FunctionDef) and has_loop(s) and not s.decorator_list:
             body.append(ast.parse(f"{s.name} = __flint_wrap__({s.name}, {s.name!r})").body[0])
     run_tree = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
+
+    def make_code():
+        try:
+            for f, line in loops:
+                h.defs[f.name] = f
+                h.loops[f.name] = ("<module>", line)
+                ns = {}
+                exec(compile(ast.Module(body=[f], type_ignores=[]), path, "exec"), g, ns)
+                g[f.name] = h.wrap(ns[f.name], f.name)
+            return compile(run_tree, path, "exec")
+        except SyntaxError:
+            pass
+        return compile(src, path, "exec", dont_inherit=True)  # raises it as Python does, from the program as written
     builtins.__flint_wrap__ = h.wrap
     builtins.__flint_stdin__ = h.stdin
     sys.argv = list(argv)  # argv[0] as given, as CPython leaves it
     sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
     try:
-        exec_main(lambda: compile(run_tree, path, "exec"), sys.modules["__main__"])
+        exec_main(make_code, sys.modules["__main__"])
     finally:
         remember_plain(h, path, argv[1:])
         if REPORT_JSON:
