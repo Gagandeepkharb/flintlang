@@ -2396,9 +2396,106 @@ inline Str a_zfill(Str s, i64 w) {
     return a_##m(s, std::forward<A>(a)...); }
 STR_SAME(partition) STR_SAME(rpartition) STR_SAME(removeprefix) STR_SAME(removesuffix) STR_SAME(join)
 STR_SAME(isascii)
-STR_ASCII(lower) STR_ASCII(upper) STR_ASCII(capitalize) STR_ASCII(title) STR_ASCII(swapcase) STR_ASCII(casefold)
-STR_ASCII(isalpha) STR_ASCII(isdigit) STR_ASCII(isalnum) STR_ASCII(isspace) STR_ASCII(islower) STR_ASCII(isupper)
-STR_ASCII(istitle) STR_ASCII(isnumeric) STR_ASCII(isdecimal) STR_ASCII(isidentifier) STR_ASCII(isprintable)
+// Case mapping and the is*() predicates on non-ASCII text, step for step as CPython's unicodeobject.c,
+// with its full mappings (ß upper is SS, ﬁ upper is FI) and the final-sigma rule of lower().
+inline std::vector<uint32_t> u_cps(Str s) {
+  std::vector<uint32_t> r;
+  r.reserve((size_t)s.n);
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) r.push_back(u8cp(s.p + i));
+  return r;
+}
+enum { M_UP, M_LO, M_TI, M_FO };
+inline void u_map(std::string& o, uint32_t c, int which) {
+  const URec& r = urec(c);
+  int32_t v = which == M_UP ? r.up : which == M_LO ? r.lo : which == M_TI ? r.ti : r.fo;
+  if (v >= 0x400000) { int k = (v - 0x400000) >> 2, n = (v - 0x400000) & 3; for (int j = 0; j < n; j++) u8put(o, u_ext[k + j]); }
+  else u8put(o, (uint32_t)((int32_t)c + v));
+}
+// handle_capital_sigma: U+03A3 lowers to final ς after a cased letter (skipping case-ignorables) and
+// not before one.
+inline bool final_sigma(const std::vector<uint32_t>& c, size_t i) {
+  size_t j = i;
+  while (j > 0 && uflag(c[j - 1], U_IGNORABLE)) j--;
+  if (j == 0 || !uflag(c[j - 1], U_CASED)) return false;
+  j = i + 1;
+  while (j < c.size() && uflag(c[j], U_IGNORABLE)) j++;
+  return j == c.size() || !uflag(c[j], U_CASED);
+}
+inline void u_lower1(std::string& o, const std::vector<uint32_t>& c, size_t i) {  // lower_ucs4
+  if (c[i] == 0x3A3) u8put(o, final_sigma(c, i) ? 0x3C2 : 0x3C3);
+  else u_map(o, c[i], M_LO);
+}
+template <class F> Str u_remap(Str s, F f) {
+  std::vector<uint32_t> c = u_cps(s);
+  std::string o;
+  o.reserve((size_t)s.n + 8);
+  for (size_t i = 0; i < c.size(); i++) f(o, c, i);
+  return mkstr(o);
+}
+inline Str s_lower(Str s) { return uni(s) ? u_remap(s, u_lower1) : a_lower(s); }
+inline Str s_upper(Str s) { return uni(s) ? u_remap(s, [](std::string& o, auto& c, size_t i) { u_map(o, c[i], M_UP); }) : a_upper(s); }
+inline Str s_casefold(Str s) { return uni(s) ? u_remap(s, [](std::string& o, auto& c, size_t i) { u_map(o, c[i], M_FO); }) : a_casefold(s); }
+inline Str s_swapcase(Str s) {
+  if (!uni(s)) return a_swapcase(s);
+  return u_remap(s, [](std::string& o, auto& c, size_t i) {
+    if (uflag(c[i], U_UPPER)) u_lower1(o, c, i);
+    else if (uflag(c[i], U_LOWER)) u_map(o, c[i], M_UP);
+    else u8put(o, c[i]);
+  });
+}
+inline Str s_capitalize(Str s) {  // title case for the first character (3.8+), lower case after it
+  if (!uni(s)) return a_capitalize(s);
+  return u_remap(s, [](std::string& o, auto& c, size_t i) { if (i == 0) u_map(o, c[0], M_TI); else u_lower1(o, c, i); });
+}
+inline Str s_title(Str s) {
+  if (!uni(s)) return a_title(s);
+  bool prev = false;
+  return u_remap(s, [&](std::string& o, auto& c, size_t i) {
+    if (prev) u_lower1(o, c, i); else u_map(o, c[i], M_TI);
+    prev = uflag(c[i], U_CASED);
+  });
+}
+template <class F> bool u_all(Str s, F f) {
+  if (!s.n) return false;
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) if (!f(u8cp(s.p + i))) return false;
+  return true;
+}
+inline bool s_isalpha(Str s) { return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_ALPHA); }) : a_isalpha(s); }
+inline bool s_isdecimal(Str s) { return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_DECIMAL); }) : a_isdecimal(s); }
+inline bool s_isdigit(Str s) { return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_DIGIT); }) : a_isdigit(s); }
+inline bool s_isnumeric(Str s) { return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_NUMERIC); }) : a_isnumeric(s); }
+inline bool s_isalnum(Str s) {
+  return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_ALPHA | U_DECIMAL | U_DIGIT | U_NUMERIC); }) : a_isalnum(s);
+}
+inline bool s_isspace(Str s) { return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_SPACE); }) : a_isspace(s); }
+inline bool s_isprintable(Str s) { return uni(s) ? u_all(s, [](uint32_t c) { return uflag(c, U_PRINT); }) : a_isprintable(s); }
+inline bool s_isidentifier(Str s) {
+  if (!uni(s)) return a_isidentifier(s);
+  bool first = true;
+  return u_all(s, [&](uint32_t c) { bool ok = uflag(c, first ? U_XID_START : U_XID_CONTINUE); first = false; return ok; });
+}
+inline bool s_islower(Str s) {
+  if (!uni(s)) return a_islower(s);
+  bool cased = false;
+  for (uint32_t c : u_cps(s)) { if (uflag(c, U_UPPER | U_TITLE)) return false; cased = cased || uflag(c, U_LOWER); }
+  return cased;
+}
+inline bool s_isupper(Str s) {
+  if (!uni(s)) return a_isupper(s);
+  bool cased = false;
+  for (uint32_t c : u_cps(s)) { if (uflag(c, U_LOWER | U_TITLE)) return false; cased = cased || uflag(c, U_UPPER); }
+  return cased;
+}
+inline bool s_istitle(Str s) {
+  if (!uni(s)) return a_istitle(s);
+  bool cased = false, prev = false;
+  for (uint32_t c : u_cps(s)) {
+    if (uflag(c, U_UPPER | U_TITLE)) { if (prev) return false; prev = cased = true; }
+    else if (uflag(c, U_LOWER)) { if (!prev) return false; prev = cased = true; }
+    else prev = false;
+  }
+  return cased;
+}
 // Whitespace and line breaks, as str.split(), strip() and splitlines() see them: ASCII ones by the
 // table above, others (U+00A0, U+3000, U+2028, ...) by CPython's Unicode tables.
 inline bool ws_at(const char* p) { return (unsigned char)*p < 0x80 ? isws(*p) : uflag(u8cp(p), U_SPACE); }

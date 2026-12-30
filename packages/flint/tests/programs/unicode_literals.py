@@ -1,5 +1,7 @@
-# Same output under CPython and Flint: non-ASCII literals keep the program in CPython (hybrid mode).
+# Same output under CPython and Flint: non-ASCII literals and arguments, natively.
 # args: héllo wörld
+# flint: native
+# flint: no-rerun
 import sys
 
 s = "é" * 3 + "ß"

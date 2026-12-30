@@ -1,5 +1,6 @@
-# Same output under CPython and Flint: non-ASCII text on stdin (the native build reruns in CPython).
+# Same output under CPython and Flint: non-ASCII text on stdin, natively.
 # flint: native
+# flint: no-rerun
 import sys
 
 text = sys.stdin.read()
