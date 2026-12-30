@@ -2969,7 +2969,7 @@ class Compiler:
         elif k == "str":  # one character (a UTF-8 sequence) at a time
             w = self.fresh("_w")
             out.append(f"{ind}for (i64 {i} = 0, {w} = 0; {i} < {tmp}.n; {i} += {w}) {{")
-            out.append(f"{ind}  {w} = u8w({tmp}.p[{i}]);")
+            out.append(f"{ind}  {w} = __builtin_expect(g_uni, 0) ? u8w({tmp}.p[{i}]) : 1;")
             body(out, d + 1, f"Str({tmp}.p + {i}, {w})", mk("str"))
         elif k == "bytes":
             out.append(f"{ind}for (i64 {i} = 0; {i} < {tmp}.n; {i}++) {{")

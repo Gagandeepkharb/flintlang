@@ -312,23 +312,19 @@ inline CpIdx& cp_entry(Str s) {
   if (e.p != s.p || e.n != s.n || e.gen != g_cpgen) { e.p = s.p; e.n = s.n; e.gen = g_cpgen; e.cps = u8count(s.p, s.n); e.off.clear(); }
   return e;
 }
-inline bool uni(Str s) {  // holds non-ASCII text
-  if (!g_uni) return false;
-  if (s.n <= CP_SHORT) return !all_ascii(s.p, s.n);
-  return cp_entry(s).cps != s.n;
-}
-inline i64 cp_len(Str s) {
-  if (!g_uni) return s.n;
-  if (s.n <= CP_SHORT) return u8count(s.p, s.n);
-  return cp_entry(s).cps;
-}
+// The code point paths are kept out of line (UCOLD), so the byte path inlines as it did before.
+#define UCOLD __attribute__((noinline))
+UCOLD inline bool uni_slow(Str s) { return s.n <= CP_SHORT ? !all_ascii(s.p, s.n) : cp_entry(s).cps != s.n; }
+UCOLD inline i64 cp_len_slow(Str s) { return s.n <= CP_SHORT ? u8count(s.p, s.n) : cp_entry(s).cps; }
+inline bool uni(Str s) { return __builtin_expect(g_uni, 0) && uni_slow(s); }  // holds non-ASCII text
+inline i64 cp_len(Str s) { return __builtin_expect(g_uni, 0) ? cp_len_slow(s) : s.n; }
 inline void cp_build(CpIdx& e) {
   if (!e.off.empty()) return;
   e.off.reserve((size_t)(e.cps / 64 + 1));
   for (i64 j = 0, k = 0; j < e.n; k++) { if (!(k & 63)) e.off.push_back(j); j += u8w(e.p[j]); }
 }
 // The byte where code point i starts (i from 0 to the length; the length gives s.n).
-inline i64 cp_off(Str s, i64 i) {
+UCOLD inline i64 cp_off(Str s, i64 i) {
   i64 b = 0;
   if (s.n > CP_SHORT) {
     CpIdx& e = cp_entry(s);
@@ -342,7 +338,7 @@ inline i64 cp_off(Str s, i64 i) {
   return b;
 }
 // The code point index of byte b, which starts a code point (or is s.n).
-inline i64 cp_of(Str s, i64 b) {
+UCOLD inline i64 cp_of(Str s, i64 b) {
   if (s.n <= CP_SHORT || b <= CP_SHORT) return u8count(s.p, b);
   CpIdx& e = cp_entry(s);
   if (e.cps == s.n) return b;
@@ -2347,12 +2343,14 @@ inline Bytes s_encode_latin1(Str s) {
 }
 inline Str s_add(Str a, Str b) { std::string o(a.p, (size_t)a.n); o.append(b.p, (size_t)b.n); return mkstr(o); }
 inline Str s_mul(Str a, i64 n) { std::string o; for (i64 i = 0; i < n; i++) o.append(a.p, (size_t)a.n); return mkstr(o); }
+UCOLD inline Str u_at(Str s, i64 i);
 inline Str s_at(Str s, i64 i) {
-  if (!uni(s)) {
-    if (i < 0) i += s.n;
-    if ((uint64_t)i >= (uint64_t)s.n) die("IndexError", "string index out of range");
-    return ch1((unsigned char)s.p[i]);
-  }
+  if (uni(s)) return u_at(s, i);
+  if (i < 0) i += s.n;
+  if ((uint64_t)i >= (uint64_t)s.n) die("IndexError", "string index out of range");
+  return ch1((unsigned char)s.p[i]);
+}
+UCOLD inline Str u_at(Str s, i64 i) {
   i64 n = cp_len(s);
   if (i < 0) i += n;
   if ((uint64_t)i >= (uint64_t)n) die("IndexError", "string index out of range");
@@ -2368,8 +2366,9 @@ inline Str a_slice(Str s, i64 lo, i64 hi, i64 step = 1) {
   for (i64 i = lo; step > 0 ? i < hi : i > hi; i += step) o += s.p[i];
   return mkstr(o);
 }
-inline Str s_slice(Str s, i64 lo, i64 hi, i64 step = 1) {
-  if (!uni(s)) return a_slice(s, lo, hi, step);
+UCOLD inline Str u_slice(Str s, i64 lo, i64 hi, i64 step);
+inline Str s_slice(Str s, i64 lo, i64 hi, i64 step = 1) { return uni(s) ? u_slice(s, lo, hi, step) : a_slice(s, lo, hi, step); }
+UCOLD inline Str u_slice(Str s, i64 lo, i64 hi, i64 step) {
   if (step == 0) die("ValueError", "slice step cannot be zero");
   i64 n = cp_len(s);
   norm_slice(n, lo, hi, step);
@@ -2427,7 +2426,7 @@ inline void u_lower1(std::string& o, const std::vector<uint32_t>& c, size_t i) {
   if (c[i] == 0x3A3) u8put(o, final_sigma(c, i) ? 0x3C2 : 0x3C3);
   else u_map(o, c[i], M_LO);
 }
-template <class F> Str u_remap(Str s, F f) {
+template <class F> UCOLD Str u_remap(Str s, F f) {
   static std::vector<uint32_t> c;  // reused: a Flint program is single-threaded, and f never remaps
   static std::string o;
   c.clear();
@@ -2459,7 +2458,7 @@ inline Str s_title(Str s) {
     prev = uflag(c[i], U_CASED);
   });
 }
-template <class F> bool u_all(Str s, F f) {
+template <class F> UCOLD bool u_all(Str s, F f) {
   if (!s.n) return false;
   for (i64 i = 0; i < s.n; i += u8w(s.p[i])) if (!f(u8cp(s.p + i))) return false;
   return true;
@@ -2515,7 +2514,7 @@ inline bool lb_at(const char* p) {
   return b < 0x80 ? a_is_linebreak(*p) : u_wslead[b] && uflag(u8cp(p), U_LINEBREAK);
 }
 inline i64 u8prev(const char* p, i64 i) { do i--; while (i > 0 && ((unsigned char)p[i] & 0xC0) == 0x80); return i; }
-inline List<Str> u_split_ws(Str s, i64 maxsplit) {  // CPython's split_whitespace, a code point at a time
+UCOLD inline List<Str> u_split_ws(Str s, i64 maxsplit) {  // CPython's split_whitespace, a code point at a time
   List<Str> r;
   i64 i = 0, n = s.n;
   while (maxsplit != 0) {
@@ -2530,7 +2529,7 @@ inline List<Str> u_split_ws(Str s, i64 maxsplit) {  // CPython's split_whitespac
   if (i < n) r.v->push_back(Str(s.p + i, n - i));
   return r;
 }
-inline List<Str> u_rsplit_ws(Str s, i64 maxsplit) {
+UCOLD inline List<Str> u_rsplit_ws(Str s, i64 maxsplit) {
   List<Str> r;
   i64 e = s.n;
   while (maxsplit != 0) {
@@ -2576,12 +2575,12 @@ inline bool in_chars(const char* p, Str chars) {
   for (i64 i = 0; i + w <= chars.n; i++) if (chars.p[i] == p[0] && !memcmp(chars.p + i, p, (size_t)w)) return true;
   return false;
 }
-inline i64 u_lead(Str s, const Str* chars) {
+UCOLD inline i64 u_lead(Str s, const Str* chars) {
   i64 a = 0;
   while (a < s.n && (chars ? in_chars(s.p + a, *chars) : ws_at(s.p + a))) a += u8w(s.p[a]);
   return a;
 }
-inline i64 u_trail(Str s, i64 a, const Str* chars) {
+UCOLD inline i64 u_trail(Str s, i64 a, const Str* chars) {
   i64 b = s.n;
   while (b > a) { i64 q = u8prev(s.p, b); if (!(chars ? in_chars(s.p + q, *chars) : ws_at(s.p + q))) break; b = q; }
   return b;
@@ -2596,7 +2595,7 @@ inline Str s_rstrip(Str s, Str c) { if (!uni(s)) return a_rstrip(s, c); return S
 inline i64 s_find(Str s, Str sub) { i64 r = a_find(s, sub); return r > 0 && uni(s) ? cp_of(s, r) : r; }
 inline i64 s_rfind(Str s, Str sub) { i64 r = a_rfind(s, sub); return r > 0 && uni(s) ? cp_of(s, r) : r; }
 // The code point bounds [a, b) of s, as CPython's ADJUST_INDICES, and their bytes; false if empty past the end.
-inline bool u_range(Str s, Str sub, i64& a, i64& b, i64& ba, i64& bb) {
+UCOLD inline bool u_range(Str s, Str sub, i64& a, i64& b, i64& ba, i64& bb) {
   i64 n = cp_len(s);
   if (!sub.n && a > n) return false;
   a_bounds(n, a, b);
@@ -2678,7 +2677,7 @@ inline Str u_fill(Str f) {
   if (cp_len(f) != 1) die("TypeError", "The fill character must be exactly one character long");
   return f;
 }
-inline Str u_pad(Str s, i64 left, i64 right, Str f) {
+UCOLD inline Str u_pad(Str s, i64 left, i64 right, Str f) {
   std::string o;
   o.reserve((size_t)(s.n + (left + right) * f.n));
   for (i64 i = 0; i < left; i++) o.append(f.p, (size_t)f.n);
@@ -2710,14 +2709,16 @@ inline i64 a_ord_at(Str s, i64 i) {  // b[i], and ord(s[i]) of an ASCII str
   }
   return (unsigned char)s.p[i];
 }
+UCOLD inline i64 u_ord_at(Str s, i64 i);
 inline i64 s_ord_at(Str s, i64 i) {  // ord(s[i])
-  if (!uni(s)) {
-    if (__builtin_expect((uint64_t)i >= (uint64_t)s.n, 0)) {
-      if (i < 0 && i + s.n >= 0) i += s.n;
-      else die("IndexError", "string index out of range");
-    }
-    return (unsigned char)s.p[i];
+  if (uni(s)) return u_ord_at(s, i);
+  if (__builtin_expect((uint64_t)i >= (uint64_t)s.n, 0)) {
+    if (i < 0 && i + s.n >= 0) i += s.n;
+    else die("IndexError", "string index out of range");
   }
+  return (unsigned char)s.p[i];
+}
+UCOLD inline i64 u_ord_at(Str s, i64 i) {
   i64 n = cp_len(s);
   if (i < 0) i += n;
   if ((uint64_t)i >= (uint64_t)n) die("IndexError", "string index out of range");
