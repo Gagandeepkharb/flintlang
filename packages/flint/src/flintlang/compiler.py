@@ -231,6 +231,8 @@ EXC_PARENT = {"BaseException": None, "Exception": "BaseException", "SystemExit":
               "FileNotFoundError": "OSError", "PermissionError": "OSError", "IsADirectoryError": "OSError",
               "NotADirectoryError": "OSError", "FileExistsError": "OSError"}
 EXC_ALIAS = {"IOError": "OSError", "EnvironmentError": "OSError"}
+# Raised by native code only, with more than one base class.
+EXC_BASES = [("io.UnsupportedOperation", "OSError"), ("io.UnsupportedOperation", "ValueError")]
 # builtins that take numbers or strings: given an object, Python needs dunders Flint does not compile
 NUMBER_BUILTINS = {"abs", "int", "float", "round", "divmod", "pow", "ord", "chr", "sum", "range", "bytes",
                    "bytearray", "dict.fromkeys", "collections.Counter", "set"}
@@ -2347,12 +2349,13 @@ class Compiler:
         for local, (mod, attr) in self.pyfrom.items():
             out.append(f'static Py& pf_{local}() {{ static Py* f = new Py(py_attr(py_import("{mod}"), "{attr}")); return *f; }}')
         called = [fn for fn in self.all_fns() if fn.called]
-        pairs = ", ".join(f'{{"{k}", "{v}"}}' for k, v in EXC_PARENT.items() if v)
-        out.append("static bool exc_is(const FlintRaise& e, const char* cls) {  // isinstance(e, cls) for builtin exceptions")
-        out.append(f"  static const char* const up[][2] = {{{pairs}}};")
-        out.append("  for (const char* k = e.kind; k;) { if (!strcmp(k, cls)) return true; const char* p = nullptr;")
-        out.append("    for (auto& u : up) if (!strcmp(u[0], k)) { p = u[1]; break; } k = p; }")
+        pairs = ", ".join(f'{{"{k}", "{v}"}}' for k, v in list(EXC_PARENT.items()) + EXC_BASES if v)
+        out.append(f"static const char* const exc_up[][2] = {{{pairs}}};  // (class, a base class)")
+        out.append("static bool exc_is_k(const char* k, const char* cls) {")
+        out.append("  if (!strcmp(k, cls)) return true;")
+        out.append("  for (auto& u : exc_up) if (!strcmp(u[0], k) && exc_is_k(u[1], cls)) return true;")
         out.append("  return false; }")
+        out.append("static bool exc_is(const FlintRaise& e, const char* cls) { return exc_is_k(e.kind, cls); }  // isinstance(e, cls)")
         self.g_class_decls(out)
         for name, (tv, cname) in self.globals.items():
             if kind(tv) == "none":

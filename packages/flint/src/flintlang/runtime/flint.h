@@ -1902,15 +1902,32 @@ inline List<Bytes> read_lines_b() { List<Bytes> r; while (has_line_b()) r.append
 
 struct File {
   struct Impl {
-    Str data; i64 pos = 0; FILE* w = nullptr; std::string buf; bool binary = false;
+    Str data; i64 pos = 0; FILE* w = nullptr; std::string buf; bool binary = false, writer = false, closed = false;
     // CPython closes a file when its last reference goes; so does Flint, writing what is buffered
     ~Impl() { if (w) { fwrite(buf.data(), 1, buf.size(), w); fclose(w); } }
   };
   Rc<Impl> f;
   File() : f(Rc<Impl>::make()) {}
-  Str read() const { Str r(f->data.p + f->pos, f->data.n - f->pos); f->pos = f->data.n; return r; }
-  bool has_line() const { return f->pos < f->data.n; }
+  // Any use of a closed file raises ValueError, worded as CPython's io classes word it for each mode.
+  [[noreturn]] __attribute__((cold, noinline)) void closed_error(const char* op) const {
+    std::string o(op);
+    if (f->binary && !f->writer && (o == "read" || o == "readline")) die("ValueError", o + " of closed file");
+    if (f->binary && !f->writer && o == "write") die("io.UnsupportedOperation", "write");
+    if (f->binary && f->writer && (o == "read" || o == "readline")) die("io.UnsupportedOperation", "read");
+    if (f->binary && f->writer && o == "write") die("ValueError", "write to closed file");
+    if (f->binary && f->writer && o == "flush") die("ValueError", "flush of closed file");
+    die("ValueError", "I/O operation on closed file.");
+  }
+  Str read() const {
+    if (f->closed) closed_error("read");
+    Str r(f->data.p + f->pos, f->data.n - f->pos); f->pos = f->data.n; return r;
+  }
+  bool has_line() const {  // iterating, and readlines()
+    if (f->closed) closed_error("iter");
+    return f->pos < f->data.n;
+  }
   Str readline() const {
+    if (f->closed) closed_error("readline");
     i64 s = f->pos;
     const char* nl = (const char*)memchr(f->data.p + s, '\n', (size_t)(f->data.n - s));
     i64 e = nl ? nl - f->data.p + 1 : f->data.n;
@@ -1919,17 +1936,25 @@ struct File {
   }
   List<Str> readlines() const { List<Str> r; while (has_line()) r.append(readline()); return r; }
   Str next() const {  // next(f): one line, or StopIteration at the end
+    if (f->closed) closed_error("readline");
     if (f->w) die("io.UnsupportedOperation", "not readable");
     if (!has_line()) die("StopIteration", "");
     return readline();
   }
   void write(Str s) const {
+    if (f->closed) closed_error("write");
     if (!f->w) die("io.UnsupportedOperation", "file not open for writing");
     f->buf.append(s.p, (size_t)s.n);
     if (f->buf.size() > (1 << 16)) { fwrite(f->buf.data(), 1, f->buf.size(), f->w); f->buf.clear(); }
   }
-  void flush() const { if (f->w) { fwrite(f->buf.data(), 1, f->buf.size(), f->w); f->buf.clear(); fflush(f->w); } }
-  void close() const { if (f->w) { flush(); fclose(f->w); f->w = nullptr; } }
+  void flush() const {
+    if (f->closed) closed_error("flush");
+    if (f->w) { fwrite(f->buf.data(), 1, f->buf.size(), f->w); f->buf.clear(); fflush(f->w); }
+  }
+  void close() const {
+    if (f->w) { flush(); fclose(f->w); f->w = nullptr; }
+    f->closed = true;
+  }
 };
 template <class... A> void pr_file(const File& f, Str sep, Str end, const A&... a) {
   std::string o;
@@ -1953,6 +1978,8 @@ inline File f_open(Str path, Str mode) {
   std::string p(path.p, (size_t)path.n), m(mode.p, (size_t)mode.n);
   File r;
   if (m.find('w') != std::string::npos || m.find('a') != std::string::npos) {
+    r.f->binary = m.find('b') != std::string::npos;
+    r.f->writer = true;
     if (m.find('a') != std::string::npos) g_committed = true;  // appending twice would not be the same
     r.f->w = fopen(p.c_str(), m.find('a') != std::string::npos ? "ab" : "wb");
     if (!r.f->w) open_error(path, errno);
