@@ -7,7 +7,9 @@ like any other function: compiled for the argument types they get, or run in CPy
 
 A loop qualifies only when the move is exact (see `Outliner.qualifies`): no return/yield/global/del
 inside, not inside a `try`, every input bound when the loop starts, and every output bound before the
-loop too (so a loop that runs zero times leaves it as Python would). Containers it mutates are caught
+loop too (so a loop that runs zero times leaves it as Python would). A function that defines a nested
+scope (def, lambda, class) or declares nonlocal keeps all its loops: the nested scope can share the
+function's variables as cells, which an outlined loop would see only as copies. Containers it mutates are caught
 later by hybrid's mutation check, which keeps such a loop in CPython.
 """
 import ast
@@ -17,6 +19,7 @@ FORBIDDEN = (ast.Return, ast.Yield, ast.YieldFrom, ast.Await, ast.Global, ast.No
              ast.ImportFrom)
 if hasattr(ast, "TryStar"):
     FORBIDDEN = FORBIDDEN + (ast.TryStar,)
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 DYNAMIC = {"locals", "vars", "exec", "eval", "globals", "dir", "super"}
 
 
@@ -114,11 +117,14 @@ class Outliner:
         self.declared = {name for n in ast.walk(fn) if isinstance(n, (ast.Global, ast.Nonlocal)) for name in n.names}
         self.dynamic = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in DYNAMIC
                            for n in ast.walk(fn))
+        # Nested scopes may read or rebind this function's variables through cells (and nonlocal means
+        # this function is itself nested): an outlined loop would get copies instead, or miss the names.
+        self.cells = any(isinstance(n, SCOPES + (ast.Nonlocal,)) for n in ast.walk(fn) if n is not fn)
         self.loops = []  # (synthetic FunctionDef, call statement, loop node)
 
     def run(self):
         """Rewrites self.fn in place; returns the synthetic functions to add to the module."""
-        if not self.dynamic:
+        if not self.dynamic and not self.cells:
             self.block(self.fn.body, set(self.params), [])
         return self.loops
 
