@@ -18,7 +18,7 @@ Repository = "https://github.com/okarin1511/flintlang"
 Issues = "https://github.com/okarin1511/flintlang/issues"
 
 [project.scripts]
-flint = "flintlang.compiler:cli"
+flint = "flintlang.launch:cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]

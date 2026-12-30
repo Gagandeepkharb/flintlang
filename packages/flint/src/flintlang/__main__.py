@@ -1,3 +1,3 @@
-from flintlang.compiler import cli
+from flintlang.launch import cli
 
 cli()

@@ -14,15 +14,13 @@ Library code uses the same machinery through `@flintlang.jit`.
 """
 import ast
 import builtins
-import hashlib
 import io
-import json
 import os
 import subprocess
 import sys
-import tokenize
 
-from flintlang import compiler as flintc
+from flintlang import launch
+from flintlang.launch import exec_main, main_module, plain_marker, print_exception  # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -30,7 +28,21 @@ MUTATORS = {"append", "extend", "insert", "pop", "remove", "sort", "reverse", "c
             "update", "setdefault", "popleft", "appendleft", "__setitem__"}
 REPORT = os.environ.get("FLINT_REPORT") == "1"
 REPORT_JSON = os.environ.get("FLINT_REPORT_JSON")
-_RUNTIME_HASH = flintc.version_hash()
+
+
+def compiler():
+    """The compiler module, imported only when something has to be compiled (or a cache key computed)."""
+    from flintlang import compiler as flintc
+    return flintc
+
+
+def runtime_hash():
+    """compiler.version_hash(), from the launcher's index when it found one (no compiler import, no hashing)."""
+    return launch.VERSION or compiler().version_hash()
+
+
+def run_memo(path):
+    return launch.MEMO if launch.MEMO and launch.MEMO_FOR == path else compiler().run_memo(path)
 
 
 def native_error(kind, msg, rep):
@@ -254,10 +266,11 @@ class Decisions:
             st = os.stat(path)
         except OSError:
             return
-        key = f"{os.path.abspath(path)}|{st.st_mtime_ns}|{st.st_size}|{_RUNTIME_HASH}|{sys.version}"
-        self.file = os.path.join(flintc.CACHE, "hybrid-" + hashlib.sha1(key.encode()).hexdigest()[:16] + ".json")
+        key = f"{os.path.abspath(path)}|{st.st_mtime_ns}|{st.st_size}|{runtime_hash()}|{sys.version}"
+        self.file = os.path.join(launch.CACHE, "hybrid-" + launch._sha1(key) + ".json")
         try:
             with open(self.file) as f:
+                import json
                 self.data = json.load(f)
         except (OSError, ValueError):
             pass
@@ -274,7 +287,8 @@ class Decisions:
         self.data[f"{name}{sig}"] = {"globals": names, "consts": [inlinable(g[n]) if n in g else None for n in names],
                                      "result": result}
         try:
-            os.makedirs(flintc.CACHE, exist_ok=True)
+            import json
+            os.makedirs(launch.CACHE, exist_ok=True)
             tmp = f"{self.file}.{os.getpid()}"
             with open(tmp, "w") as f:
                 json.dump(self.data, f)
@@ -304,8 +318,7 @@ class Hybrid:
         self.outlining = False   # flint run: functions that stay in Python get their loops outlined
         self.py_impls = {}       # function name -> the Python function to run when it is not native
         self.loops = {}          # synthetic loop function -> (function, line)
-        import copy
-        self.originals = {n: copy.deepcopy(f) for n, f in self.defs.items()}
+        self.originals = dict(self.defs)  # nothing changes these nodes: outlining works on a deep copy
 
     def stdin(self):
         if self.stdin_data is None:
@@ -328,10 +341,6 @@ class Hybrid:
         return [self.defs[n] for n in self.defs if n in seen]
 
     def compile(self, name, sig):
-        if not has_python_headers():
-            warn_once(f"flint: {sys.executable} has no Python.h, so nothing compiles natively and everything runs "
-                      "in plain Python. Use a Python with development headers (python.org, Homebrew or uv).")
-            return self.no(name, sig, "this Python has no development headers (Python.h)")
         known = self.decisions.get(name, sig, self.globals)
         if known is not None:
             how, _, what = known.partition(":")
@@ -339,6 +348,10 @@ class Hybrid:
                 return self.no(name, sig, what)
             if os.path.exists(what):
                 return self.load(name, sig, what, self.decisions.data[f"{name}{sig}"]["globals"])
+        if not has_python_headers():
+            warn_once(f"flint: {sys.executable} has no Python.h, so nothing compiles natively and everything runs "
+                      "in plain Python. Use a Python with development headers (python.org, Homebrew or uv).")
+            return self.no(name, sig, "this Python has no development headers (Python.h)")
         names = []
         impl = self.analyse_and_build(name, sig, names)
         if isinstance(impl, str):
@@ -391,11 +404,12 @@ class Hybrid:
         for f in [target] + others:
             f.decorator_list = []
         mod = ast.Module(body=list(self.imports) + consts + [target] + others, type_ignores=[])
-        key = hashlib.sha1((ast.dump(mod) + repr(sorted(known.items())) + _RUNTIME_HASH).encode()).hexdigest()[:16]
+        flintc = compiler()
+        key = launch._sha1(ast.dump(mod) + repr(sorted(known.items())) + runtime_hash())
         modname = f"flx_{key}"
         import sysconfig
-        so = os.path.join(flintc.CACHE, modname + (sysconfig.get_config_var("EXT_SUFFIX") or ".so"))
-        failed = os.path.join(flintc.CACHE, modname + ".unsupported")
+        so = os.path.join(launch.CACHE, modname + (sysconfig.get_config_var("EXT_SUFFIX") or ".so"))
+        failed = os.path.join(launch.CACHE, modname + ".unsupported")
         def where(line, msg):  # the cached line is relative to the def, which may sit elsewhere in this file
             return f"line {int(line) + self.defs[name].lineno}: {msg}" if line != "" else msg
         if os.path.exists(failed):  # same code, same Flint: it failed last time, so skip straight to Python
@@ -407,7 +421,7 @@ class Hybrid:
                 so = flintc.build_ext(flintc.ext_cpp(mod, modname, [name], known), modname)
         except flintc.FlintError as e:
             line = str(e.line - target.lineno) if e.line else ""
-            os.makedirs(flintc.CACHE, exist_ok=True)
+            os.makedirs(launch.CACHE, exist_ok=True)
             with open(failed, "w") as f:
                 f.write(f"{line}\t{e.msg}")
             return self.no(name, sig, where(line, e.msg))
@@ -512,6 +526,7 @@ def jit(fn):
     if h is None:
         import inspect
         path = inspect.getsourcefile(fn)
+        import tokenize
         with tokenize.open(path) as f:
             h = _modules[mod.__name__] = Hybrid(path, ast.parse(f.read(), filename=path))
         h.globals = mod.__dict__
@@ -523,31 +538,19 @@ def jit_report():
     return {(m, name, sig): how for m, h in _modules.items() for (name, sig), how in h.report.items()}
 
 
-def print_exception(e):
-    """Prints an uncaught exception as python3 would: without the frames of Flint's own code (the hybrid
-    runner, the wrappers of native functions), anywhere in the traceback or in chained exceptions."""
-    import traceback
-    te = traceback.TracebackException(type(e), e, e.__traceback__)
-    todo, seen = [te], set()
-    while todo:
-        t = todo.pop()
-        if t is None or id(t) in seen:
-            continue
-        seen.add(id(t))
-        t.stack = traceback.StackSummary.from_list(
-            [f for f in t.stack if not os.path.abspath(f.filename).startswith(HERE + os.sep)])
-        todo += [t.__cause__, t.__context__] + list(getattr(t, "exceptions", None) or [])
-    sys.stderr.write("".join(te.format()))
-
-
 def main(argv):
     path = os.path.abspath(argv[0])  # CPython runs a script under its absolute path (tracebacks, __file__)
     if REPORT and os.environ.get("FLINT_RERUN_WHY"):
         sys.stderr.write(f"flint: the native build stopped before any output ({os.environ['FLINT_RERUN_WHY']}); "
                          "running it in Python instead\n")
-    with tokenize.open(path) as f:  # as Python reads source, whatever the locale's encoding
+    with open(path, "rb") as f:  # bytes: decoded as Python decodes source, whatever the locale's encoding
         src = f.read()
-    tree = ast.parse(src, filename=path)
+    try:
+        tree = ast.parse(src, filename=path)
+    except SyntaxError:
+        tree = None
+    if tree is None:
+        return launch.run_plain(path, argv)  # which reports the SyntaxError as python3 does
     h = Hybrid(path, tree)
     body = []
     for s in tree.body:
@@ -555,7 +558,7 @@ def main(argv):
         if isinstance(s, ast.FunctionDef) and has_loop(s) and not s.decorator_list:
             body.append(ast.parse(f"{s.name} = __flint_wrap__({s.name}, {s.name!r})").body[0])
     run_tree = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
-    g = {"__name__": "__main__", "__file__": path, "__builtins__": builtins}
+    g = main_module(path).__dict__
     h.globals = g
     h.outlining = os.environ.get("FLINT_OUTLINE", "1") != "0"
     builtins.__flint_wrap__ = h.wrap
@@ -563,14 +566,9 @@ def main(argv):
     sys.argv = list(argv)  # argv[0] as given, as CPython leaves it
     sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
     try:
-        exec(compile(run_tree, path, "exec"), g)
-    except (SystemExit, KeyboardInterrupt):
-        raise
-    except BaseException as e:  # noqa: BLE001 - print it as Python would, without Flint's own frames
-        print_exception(e)
-        sys.exit(1)
+        exec_main(lambda: compile(run_tree, path, "exec"), sys.modules["__main__"])
     finally:
-        sys.stdout.flush()
+        remember_plain(h, path, argv[1:])
         if REPORT_JSON:
             write_json_report(h, path)
         if REPORT:
@@ -582,11 +580,27 @@ def main(argv):
                     sys.stderr.write(f"flint: {name}({', '.join(sig)}) -> {how}\n")
 
 
+def remember_plain(h, path, args):
+    """If no function ran natively, a run with the same arguments next time is plain CPython (see launch.py);
+    else forget any such marker. Hybrid's analysis and wrappers would only cost time."""
+    marker = plain_marker(run_memo(path), args)
+    native = any(how.startswith("native") for how in h.report.values())
+    try:
+        if native:
+            if os.path.exists(marker):
+                os.remove(marker)
+        elif not os.path.exists(marker):
+            os.makedirs(launch.CACHE, exist_ok=True)
+            open(marker, "w").close()
+    except OSError:
+        pass
+
+
 def write_json_report(h, path):
     """One JSON line: why the program is not running as one native binary, and each function's outcome."""
     hybrid_why = None
     try:
-        with open(flintc.run_memo(path)) as f:
+        with open(run_memo(path)) as f:
             how, _, what = f.read().partition("\t")
         hybrid_why = what if how == "hybrid" else None
     except OSError:
@@ -595,6 +609,7 @@ def write_json_report(h, path):
     for (name, sig), how in sorted(h.report.items()):
         fn, line = h.loops.get(name, (name, None))
         funcs.append({"function": fn, "loop_line": line, "sig": list(sig), "how": how})
+    import json
     entry = {"rerun_why": os.environ.get("FLINT_RERUN_WHY"), "hybrid_why": hybrid_why, "functions": funcs}
     try:
         with open(REPORT_JSON, "a") as f:

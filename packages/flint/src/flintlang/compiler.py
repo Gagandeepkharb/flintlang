@@ -83,7 +83,7 @@ def version_hash():
     global _version
     if _version is None:
         h = hashlib.sha1()
-        for f in ("compiler.py", "hybrid.py", "unidata.py", os.path.join("runtime", "flint.h"),
+        for f in ("compiler.py", "hybrid.py", "outline.py", "launch.py", "unidata.py", os.path.join("runtime", "flint.h"),
                   os.path.join("runtime", "flint_py.h")):
             with open(os.path.join(HERE, f), "rb") as fh:
                 h.update(fh.read())
