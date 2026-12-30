@@ -172,3 +172,26 @@ def test_frozen_arguments_stay_native_between_calls(tmp_path):
         raise AssertionError("freeze accepted a mutable object")
     except TypeError:
         pass
+
+
+def test_compiler_bug_runs_in_python(tmp_path, monkeypatch):
+    # An unexpected exception anywhere in compiling a function (a Flint bug) means it runs in CPython,
+    # with the reason in the report, never a crash.
+    from flintlang import hybrid
+
+    def boom(*a):
+        raise IndexError("list index out of range")
+    monkeypatch.setattr(hybrid.Hybrid, "analyse_and_build", boom)
+    m = load(tmp_path, """
+        from flintlang import jit
+
+        @jit
+        def total(n: int) -> int:
+            s = 0
+            for i in range(n):
+                s += i
+            return s
+    """)
+    assert m.total(10) == 45
+    how = {sig: v for (mod, name, sig), v in flintlang.jit_report().items() if name == "total"}
+    assert how[("int",)] == "python: internal error: IndexError: list index out of range"

@@ -4302,7 +4302,7 @@ def main(argv):
                     if not isinstance(e, FlintError):
                         sys.stderr.write(f"flint: internal error compiling {path}; it runs in Python (please report "
                                          f"it: https://github.com/okarin1511/flintlang/issues)\n  {type(e).__name__}: {e}\n")
-                        e = FlintError(type("N", (), {"lineno": 0, "col_offset": 0})(), f"internal error: {e}")
+                        e = FlintError(type("N", (), {"lineno": 0, "col_offset": 0})(), f"internal error: {type(e).__name__}: {e}")
                     # Not compilable as a whole: run it in CPython with loop-heavy functions compiled natively.
                     why = f"{path}:{e.line}: {e.msg}"
                     if os.environ.get("FLINT_REPORT") == "1":

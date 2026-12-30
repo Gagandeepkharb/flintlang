@@ -425,13 +425,9 @@ class Hybrid:
                 f.write(f"{line}\t{e.msg}")
             return self.no(name, sig, where(line, e.msg))
         except Exception as e:  # noqa: BLE001 - a compiler or backend bug must not break the program
-            # Unlike an unsupported construct, this is Flint's fault: say so even without FLINT_REPORT.
-            why = f"internal error: {type(e).__name__}: {(str(e).splitlines() or [''])[0]}"
-            warn_once(f"flint: internal error compiling {name}(); it runs in Python (please report it: "
-                      f"https://github.com/okarin1511/flintlang/issues)\n  {why[len('internal error: '):]}")
+            why = self.internal(name, sig, e)
             import subprocess  # here, not at the top: a cached run never needs it
             if isinstance(e, (OSError, subprocess.SubprocessError)):
-                self.no(name, sig, why)
                 return False
             # The same code fails the same way: remember it like a built extension, so it is not rebuilt every run.
             try:
@@ -447,6 +443,15 @@ class Hybrid:
         self.report[(name, sig)] = "python: " + why
         return None
 
+    def internal(self, name, sig, e):
+        """A Flint bug met compiling `name`: it runs in Python. Returns the reason, as reported."""
+        why = f"internal error: {type(e).__name__}: {(str(e).splitlines() or [''])[0]}"
+        # Unlike an unsupported construct, this is Flint's fault: say so even without FLINT_REPORT.
+        warn_once(f"flint: internal error compiling {name}(); it runs in Python (please report it: "
+                  f"https://github.com/okarin1511/flintlang/issues)\n  {why[len('internal error: '):]}")
+        self.no(name, sig, why)
+        return why
+
     def python_impl(self, name, fn):
         """The function to run in CPython: `fn`, or with its loops outlined (see outline.py)."""
         impl = self.py_impls.get(name)
@@ -455,12 +460,19 @@ class Hybrid:
         impl = self.py_impls[name] = fn
         if not self.outlining or name not in self.originals:
             return impl
+        try:
+            return self.outlined(name, fn)
+        except Exception as e:  # noqa: BLE001 - a Flint bug must not break the program: run `fn` as it is
+            self.internal(name, (), e)
+            return impl
+
+    def outlined(self, name, fn):
         import copy
         from flintlang import outline
         node = copy.deepcopy(self.originals[name])
         loops = outline.outline(node)
         if not loops:
-            return impl
+            return fn
         for f, line in loops:
             self.defs[f.name] = f
             self.loops[f.name] = (name, line)
@@ -498,7 +510,11 @@ class Hybrid:
                 if deps and any(hybrid.globals.get(n, deps) is not v for n, v in deps):
                     impl = False  # a global it inlined was rebound: compile again for the new value
             if impl is False:
-                impl = cache[sig] = hybrid.compile(name, sig)
+                try:
+                    impl = hybrid.compile(name, sig)
+                except Exception as e:  # noqa: BLE001 - a Flint bug must not break the program
+                    impl = hybrid.internal(name, sig, e) and None
+                cache[sig] = impl
             if impl is None:
                 return fn(*args)
             try:
