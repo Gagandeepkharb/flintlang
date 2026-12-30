@@ -6,6 +6,11 @@ same version. The rule behind most entries: every observable difference from CPy
 
 ## [Unreleased]
 
+### Fixed
+
+- Hybrid mode: a loop that assigns a variable only on some iterations, or that ran zero times, no longer
+  raises `UnboundLocalError` when the loop is outlined; the variable keeps its value from before the loop.
+
 ## [0.1.1] - 2026-12-29
 
 - **rouge-flint**, a new package: Google's rouge-score with identical scores, 14x faster on the
