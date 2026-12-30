@@ -1,0 +1,1 @@
+Simulate a bank with 3 tellers for 200,000 customers with a fixed random seed: arrivals are Poisson at 2.5 per minute and service times are exponential with a mean of 1.1 minutes. Report the average and 95th percentile wait and the teller utilisation. Keep the program in this folder so I can run it again later.

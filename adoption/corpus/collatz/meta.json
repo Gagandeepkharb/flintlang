@@ -1,0 +1,12 @@
+{
+ "task": "collatz",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0533,
+ "turns": 3,
+ "wall": 8.6,
+ "programs": [],
+ "other_tools": [
+  "cc"
+ ]
+}

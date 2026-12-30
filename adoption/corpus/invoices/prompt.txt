@@ -1,0 +1,1 @@
+Using customers.json, orders.json and vat_rates.json, generate a plain-text invoice per customer into ./invoices/ (customer name, each order and line, net, VAT, gross), and tell me the total gross revenue per country. Keep the program in this folder so I can run it again later.

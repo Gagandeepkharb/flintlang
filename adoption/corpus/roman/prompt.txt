@@ -1,0 +1,1 @@
+roman.txt has one Roman numeral per line. Convert each one to a number, flag the invalid ones (not in canonical form, or not a numeral at all), and print the sum of the valid ones and the number of invalid lines. Keep the program in this folder so I can run it again later.

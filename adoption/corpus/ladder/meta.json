@@ -1,0 +1,12 @@
+{
+ "task": "ladder",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.057,
+ "turns": 3,
+ "wall": 9.6,
+ "programs": [
+  "ladder.py"
+ ],
+ "other_tools": []
+}

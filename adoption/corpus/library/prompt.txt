@@ -1,0 +1,1 @@
+books.csv and loans.csv are our library's records. As of 2026-12-01, loans are due 21 days after borrowing and fines are 25 cents per day late (returned late or still out). Show the 10 members with the biggest fines and the total fines owed. Keep the program in this folder so I can run it again later.

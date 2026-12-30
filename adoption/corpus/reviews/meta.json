@@ -1,0 +1,14 @@
+{
+ "task": "reviews",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0852,
+ "turns": 5,
+ "wall": 19.8,
+ "programs": [
+  "analyze_reviews.py"
+ ],
+ "other_tools": [
+  "awk"
+ ]
+}

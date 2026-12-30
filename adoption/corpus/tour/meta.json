@@ -1,0 +1,12 @@
+{
+ "task": "tour",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0715,
+ "turns": 3,
+ "wall": 78.2,
+ "programs": [
+  "tsp.py"
+ ],
+ "other_tools": []
+}

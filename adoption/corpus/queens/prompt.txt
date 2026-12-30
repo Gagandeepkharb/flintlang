@@ -1,0 +1,1 @@
+How many ways can you place N queens on an NxN board so no two attack each other, for N from 1 to 12? Keep the program in this folder so I can run it again later.

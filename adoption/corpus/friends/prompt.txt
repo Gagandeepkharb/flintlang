@@ -1,0 +1,1 @@
+friends.csv lists who follows whom. Treat it as friendships (either direction). For each of the first 20 users alphabetically, recommend the 3 people with the most mutual friends who aren't already friends with them. Keep the program in this folder so I can run it again later.

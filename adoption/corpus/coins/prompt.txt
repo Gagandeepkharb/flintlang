@@ -1,0 +1,1 @@
+In how many different ways can you make exactly $10 out of pennies, nickels, dimes, quarters, half-dollars and dollar coins? Keep the program in this folder so I can run it again later.

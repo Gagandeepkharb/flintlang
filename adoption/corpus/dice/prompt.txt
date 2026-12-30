@@ -1,0 +1,1 @@
+Exactly what is the probability distribution of the sum of the best 3 of 6 six-sided dice? Print every possible sum with its probability as a fraction and as a percentage. Keep the program in this folder so I can run it again later.

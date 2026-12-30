@@ -1,0 +1,14 @@
+{
+ "task": "roman",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0734,
+ "turns": 5,
+ "wall": 17.8,
+ "programs": [
+  "roman.py"
+ ],
+ "other_tools": [
+  "awk"
+ ]
+}

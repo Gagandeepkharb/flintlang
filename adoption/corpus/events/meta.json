@@ -1,0 +1,12 @@
+{
+ "task": "events",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0881,
+ "turns": 5,
+ "wall": 20.8,
+ "programs": [
+  "analyze_events.py"
+ ],
+ "other_tools": []
+}

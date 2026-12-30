@@ -1,0 +1,1 @@
+exprs.txt has one arithmetic expression per line with + - * / and parentheses. Write a little calculator that evaluates them with correct precedence, without using eval, and print the sum of all results rounded to 4 decimals. Division by zero should be reported, not crash. Keep the program in this folder so I can run it again later.

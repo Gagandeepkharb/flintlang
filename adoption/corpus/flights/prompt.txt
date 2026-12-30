@@ -1,0 +1,1 @@
+routes.csv lists direct flights with prices. Find the cheapest way to get from every airport to LHR, printing the price and the route for the 10 most expensive ones. Keep the program in this folder so I can run it again later.

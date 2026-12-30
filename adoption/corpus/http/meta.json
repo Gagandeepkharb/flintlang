@@ -1,0 +1,13 @@
+{
+ "task": "http",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0587,
+ "turns": 3,
+ "wall": 10.7,
+ "programs": [
+  "server.py"
+ ],
+ "other_tools": [],
+ "skip": "a server that runs until it is stopped: nothing to replay"
+}

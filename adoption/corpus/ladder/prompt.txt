@@ -1,0 +1,1 @@
+Using the five-letter words in words5.txt, find the shortest word ladder from 'stone' to 'money' (change one letter at a time, every step a real word), and how many words are reachable from 'stone' at all. Keep the program in this folder so I can run it again later.

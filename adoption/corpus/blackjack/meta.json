@@ -1,0 +1,12 @@
+{
+ "task": "blackjack",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0611,
+ "turns": 2,
+ "wall": 14.4,
+ "programs": [
+  "blackjack_sim.py"
+ ],
+ "other_tools": []
+}

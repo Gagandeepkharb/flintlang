@@ -1,0 +1,1 @@
+Go through the sales CSVs in ./data and summarize them for me: total revenue per region and which product sold the most units overall. Keep the program in this folder so I can run it again later.

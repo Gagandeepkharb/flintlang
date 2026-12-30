@@ -1,0 +1,1 @@
+Write a tool like wc that prints lines, words and characters (counting characters, not bytes) for each file in ./texts plus a total, aligned in columns. Keep the program in this folder so I can run it again later.

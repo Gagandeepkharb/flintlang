@@ -1,0 +1,12 @@
+{
+ "task": "stairs",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0493,
+ "turns": 2,
+ "wall": 6.5,
+ "programs": [
+  "stairs.py"
+ ],
+ "other_tools": []
+}

@@ -1,0 +1,1 @@
+bodies.csv has the Sun and four planets (mass in solar masses, positions in AU, velocities in units where G=1). Simulate their orbits for 200,000 time steps of 0.0001 with a symplectic integrator and report the relative drift in total energy and Earth's final position. Keep the program in this folder so I can run it again later.

@@ -1,0 +1,12 @@
+{
+ "task": "maze",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0557,
+ "turns": 3,
+ "wall": 8.2,
+ "programs": [
+  "solve_maze.py"
+ ],
+ "other_tools": []
+}

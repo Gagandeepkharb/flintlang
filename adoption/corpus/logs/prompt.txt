@@ -1,0 +1,1 @@
+Build me a log analyzer for the web server logs in ./logs. I want the top 5 client IPs, the busiest hour of the day, and the error rate. Run it and tell me what it finds. Keep the program in this folder so I can run it again later.

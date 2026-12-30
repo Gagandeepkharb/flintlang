@@ -1,0 +1,1 @@
+Solve all the sudoku puzzles in ./puzzles.txt (one per line, 81 digits, 0 means blank) and write the solutions to solutions.txt in the same format. Keep the program in this folder so I can run it again later.

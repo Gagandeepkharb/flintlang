@@ -1,0 +1,77 @@
+[
+ [
+  "todo.py",
+  [
+   "add",
+   "Renew passport",
+   "-p",
+   "high",
+   "-d",
+   "2027-01-15"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "add",
+   "Buy groceries"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "add",
+   "Call Zo\u00eb about the move",
+   "-p",
+   "low",
+   "-d",
+   "2027-01-03"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "add",
+   "File taxes",
+   "-p",
+   "high",
+   "-d",
+   "2027-04-15"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "list"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "done",
+   "2"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "delete",
+   "3"
+  ],
+  null
+ ],
+ [
+  "todo.py",
+  [
+   "list",
+   "--all"
+  ],
+  null
+ ]
+]

@@ -1,0 +1,1 @@
+./events.jsonl is a dump of user events from our app. Work out daily active users for each day and which user made the most purchases. Keep the program in this folder so I can run it again later.

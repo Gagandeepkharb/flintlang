@@ -1,0 +1,1 @@
+Turn every title in titles.txt into a URL slug (lowercase, accents removed so 'Café' becomes 'cafe', hyphens between words, no punctuation). Slugs must be unique, so add -2, -3 and so on for repeats. Write them to slugs.txt, one per line, in the same order. Keep the program in this folder so I can run it again later.

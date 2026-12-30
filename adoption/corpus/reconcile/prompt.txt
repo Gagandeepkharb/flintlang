@@ -1,0 +1,1 @@
+Reconcile ledger.csv against bank.csv and tell me which transactions are missing from each side. Keep the program in this folder so I can run it again later.

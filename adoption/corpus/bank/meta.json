@@ -1,0 +1,12 @@
+{
+ "task": "bank",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0555,
+ "turns": 2,
+ "wall": 9.8,
+ "programs": [
+  "bank_sim.py"
+ ],
+ "other_tools": []
+}

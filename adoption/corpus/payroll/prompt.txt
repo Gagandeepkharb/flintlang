@@ -1,0 +1,1 @@
+Using employees.csv and timesheets.csv, compute everyone's pay for November: hours past 40 in a week (weeks start Monday) are paid at 1.5x. Write payroll.csv with name, regular hours, overtime hours and pay, and tell me the total payroll. Keep the program in this folder so I can run it again later.

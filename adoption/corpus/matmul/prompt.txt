@@ -1,0 +1,1 @@
+Multiply the two 250x250 integer matrices in matrix_a.txt and matrix_b.txt and print the trace and the sum of all entries of the result. Keep the program in this folder so I can run it again later.

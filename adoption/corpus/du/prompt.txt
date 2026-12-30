@@ -1,0 +1,1 @@
+Show me what's taking space in ./project: the size of each directory including subdirectories, sorted largest first with human-readable sizes, and the 10 largest files. Keep the program in this folder so I can run it again later.

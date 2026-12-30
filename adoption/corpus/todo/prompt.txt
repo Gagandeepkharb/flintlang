@@ -1,0 +1,1 @@
+Make me a command-line todo app: add a task with a priority and an optional due date, list them sorted by priority then due date, mark done, and delete. Store it in a local file. Demo it with a few tasks. Keep the program in this folder so I can run it again later.

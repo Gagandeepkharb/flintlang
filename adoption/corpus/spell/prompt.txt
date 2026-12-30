@@ -1,0 +1,1 @@
+For every word in typos.txt, suggest the closest words from dictionary.txt by edit distance (up to 3 suggestions at the smallest distance). Write them to suggestions.txt and tell me how many typos had an exact one-edit fix. Keep the program in this folder so I can run it again later.

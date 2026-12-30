@@ -1,0 +1,12 @@
+{
+ "task": "latency",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0629,
+ "turns": 4,
+ "wall": 10.7,
+ "programs": [
+  "latency_stats.py"
+ ],
+ "other_tools": []
+}

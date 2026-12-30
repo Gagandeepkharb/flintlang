@@ -1,0 +1,1 @@
+forest.txt is a 400x400 forest (T = tree, . = empty). Set fire to the leftmost column; fire spreads to the 4 neighbouring trees each step. How many steps until it burns out, and what fraction of trees burned? Keep the program in this folder so I can run it again later.

@@ -1,0 +1,1 @@
+How many different ways are there to climb a staircase of 1000 steps if you can take 1, 2 or 3 steps at a time? Give me the exact number and how many digits it has. Keep the program in this folder so I can run it again later.

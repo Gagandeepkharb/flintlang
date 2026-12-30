@@ -1,0 +1,1 @@
+Generate a table of contents for HANDBOOK.md: one nested bullet per heading with a working GitHub-style anchor link (lowercase, spaces to hyphens, punctuation dropped, -1/-2 suffixes for duplicate headings). Ignore lines inside code fences. Write it to TOC.md. Keep the program in this folder so I can run it again later.

@@ -1,0 +1,1 @@
+Each line of poker.txt has ten cards: the first five are player 1's hand and the last five are player 2's. How many hands does player 1 win under standard poker rules? Keep the program in this folder so I can run it again later.

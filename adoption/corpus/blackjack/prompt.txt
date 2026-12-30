@@ -1,0 +1,1 @@
+Simulate 1 million hands of blackjack (fixed seed, 6-deck shoe reshuffled at 75%) with a simple strategy: hit below 17, stand on 17+, dealer stands on soft 17. What's the player's expected return per hand? Keep the program in this folder so I can run it again later.

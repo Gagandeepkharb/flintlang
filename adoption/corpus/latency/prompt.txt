@@ -1,0 +1,1 @@
+latency.txt has one response time in ms per line. Show p50, p90, p99 and max, and draw a text histogram with 20 buckets in the terminal. Keep the program in this folder so I can run it again later.

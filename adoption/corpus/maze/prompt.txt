@@ -1,0 +1,1 @@
+./maze.txt is a maze: # is a wall, S is the start and E is the exit. Write something that finds the shortest path through it and tell me how many steps it takes. Keep the program in this folder so I can run it again later.

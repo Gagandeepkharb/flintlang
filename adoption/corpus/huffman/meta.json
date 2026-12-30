@@ -1,0 +1,12 @@
+{
+ "task": "huffman",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0763,
+ "turns": 3,
+ "wall": 17.9,
+ "programs": [
+  "huffman.py"
+ ],
+ "other_tools": []
+}

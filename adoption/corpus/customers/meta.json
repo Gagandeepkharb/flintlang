@@ -1,0 +1,12 @@
+{
+ "task": "customers",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0676,
+ "turns": 3,
+ "wall": 13.7,
+ "programs": [
+  "country_summary.py"
+ ],
+ "other_tools": []
+}

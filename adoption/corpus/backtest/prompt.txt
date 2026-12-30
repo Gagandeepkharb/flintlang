@@ -1,0 +1,1 @@
+prices.csv has daily closing prices. Backtest a 20/50-day moving average crossover strategy starting with $10,000 and compare its final value against just buying and holding. Keep the program in this folder so I can run it again later.

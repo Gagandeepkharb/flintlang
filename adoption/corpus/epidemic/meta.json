@@ -1,0 +1,12 @@
+{
+ "task": "epidemic",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0612,
+ "turns": 3,
+ "wall": 13.3,
+ "programs": [
+  "epidemic.py"
+ ],
+ "other_tools": []
+}

@@ -1,0 +1,12 @@
+{
+ "task": "meetings",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0695,
+ "turns": 3,
+ "wall": 10.8,
+ "programs": [
+  "free_slots.py"
+ ],
+ "other_tools": []
+}

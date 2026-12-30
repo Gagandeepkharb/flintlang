@@ -1,0 +1,1 @@
+Run Conway's Game of Life starting from the pattern in ./glider_gun.txt (O is alive) on a 200x200 grid that wraps around at the edges, for 1000 generations. How many cells are alive at the end? Keep the program in this folder so I can run it again later.

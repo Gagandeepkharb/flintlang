@@ -1,0 +1,1 @@
+Check all the markdown files under ./docs for broken relative links (links to files that don't exist) and list them. Keep the program in this folder so I can run it again later.

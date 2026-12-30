@@ -1,0 +1,1 @@
+requests.log is a request log (timestamp in seconds, client IP, request). Replay it through a token-bucket rate limiter of 10 requests per second with bursts of 20, per client, and report how many requests each of the top 5 clients would have had rejected. Keep the program in this folder so I can run it again later.

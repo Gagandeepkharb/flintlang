@@ -1,0 +1,12 @@
+{
+ "task": "jsonparse",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0937,
+ "turns": 4,
+ "wall": 21.9,
+ "programs": [
+  "jsonstats.py"
+ ],
+ "other_tools": []
+}

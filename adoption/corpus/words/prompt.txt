@@ -1,0 +1,1 @@
+There are some text files in ./books. Write a tool that shows the most common words across all of them, ignoring common stopwords, and tell me the top 10. Keep the program in this folder so I can run it again later.

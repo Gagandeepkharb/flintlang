@@ -1,0 +1,12 @@
+{
+ "task": "toc",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.0838,
+ "turns": 5,
+ "wall": 20.9,
+ "programs": [
+  "make_toc.py"
+ ],
+ "other_tools": []
+}

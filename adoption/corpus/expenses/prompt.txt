@@ -1,0 +1,1 @@
+Make me a little command-line expense tracker: add an expense with an amount and a category, list them, and show totals per category. Keep the data in a local file. Demo it with a few entries. Keep the program in this folder so I can run it again later.

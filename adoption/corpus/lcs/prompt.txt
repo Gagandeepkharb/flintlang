@@ -1,0 +1,1 @@
+seqs.fasta has 40 DNA sequences. Compute the length of the longest common subsequence for every pair and show the 5 most similar pairs. Keep the program in this folder so I can run it again later.

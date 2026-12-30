@@ -1,0 +1,1 @@
+Find all the groups of anagrams in ./words.txt and show me the biggest group. Keep the program in this folder so I can run it again later.

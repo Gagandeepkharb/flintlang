@@ -1,0 +1,1 @@
+grades.csv has every student's assignment scores per course. Compute each student's percentage per course, a letter grade (A >= 90, B >= 80, C >= 70, D >= 60, else F), the top 3 students per course, and the grade distribution per course. Keep the program in this folder so I can run it again later.

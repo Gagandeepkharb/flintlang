@@ -1,0 +1,12 @@
+{
+ "task": "matmul",
+ "model": "sonnet",
+ "claude_code": "2.1.311",
+ "cost": 0.054,
+ "turns": 3,
+ "wall": 9.8,
+ "programs": [
+  "matmul.py"
+ ],
+ "other_tools": []
+}
