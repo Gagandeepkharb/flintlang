@@ -157,6 +157,9 @@ class Outliner:
         outputs = assigned & live
         if not outputs <= bound:
             return None
+        # The loop may run zero times or never take the branch that assigns an output, so the
+        # output's value from before the loop has to go in too.
+        inputs |= outputs
         return sorted(inputs), sorted(outputs)
 
     def outline(self, loop, bound, after):
