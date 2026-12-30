@@ -62,3 +62,32 @@ def test_editing_the_program_is_seen(tmp_path):
     assert got == [want, want]
     want, got = runs(tmp_path, "import re\nprint('two, longer')\n", times=2)
     assert got == [want, want]
+
+
+ADAPTIVE = [
+    # A function that stays in Python, called often: its wrapper steps aside, and nothing can tell.
+    "import re\ndef push(xs, x):\n    for _ in range(1):\n        xs.append(x)\n\nxs = []\nfor i in range(200):\n"
+    "    push(xs, i)\nprint(len(xs), sum(xs))\n",
+    # ... even when the program holds on to the function and compares it later.
+    "import re\ndef push(xs, x):\n    for _ in range(1):\n        xs.append(x)\n\nkeep = {push: 1}\nxs = []\n"
+    "for i in range(200):\n    push(xs, i)\nprint(keep[push], push in keep, len(xs))\n",
+    # A tiny native function called in a hot loop: timed both ways, the faster one kept, same results.
+    "import re\ndef at(b, i):\n    s = 0\n    for x in b[i]:\n        s += x\n    return s\n\nb = [[i, i + 1] for i in range(50)]\n"
+    "t = 0\nfor k in range(3000):\n    t += at(b, k % 50)\nprint(t)\n",
+    # Its loops outlined, and the loops staying in Python: the function gets its loops back.
+    "import re\nP = re.compile('a')\ndef f(s):\n    n = 0\n    for c in s:\n        n += 1 if P.match(c) else 0\n"
+    "    return n\nprint(sum(f('banana' * k) for k in range(300)))\n",
+    # Recursive: never timed both ways.
+    "import re\ndef fib(n):\n    for _ in range(1):\n        pass\n    return n if n < 2 else fib(n - 1) + fib(n - 2)\n"
+    "print(sum(fib(k) for k in range(18)))\n",
+    # Reads stdin natively, called repeatedly.
+    "import re, sys\ndef first(k):\n    s = 0\n    for line in sys.stdin:\n        s += len(line) * k\n    return s\n"
+    "print([first(k) for k in range(20)])\n",
+]
+
+
+@pytest.mark.parametrize("src", ADAPTIVE)
+def test_adapting_to_what_pays_changes_nothing(tmp_path, src):
+    want, got = runs(tmp_path, src, stdin="ab\ncd\n")
+    for g in got:
+        assert g == want

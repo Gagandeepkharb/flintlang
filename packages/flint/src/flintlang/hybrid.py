@@ -7,6 +7,10 @@ calls) is compiled into a CPython extension for that signature. Anything that do
 CPython: a function that mutates its arguments or shares mutable globals, strings with lone surrogates, ints
 beyond 64 bits (checked on every operation), or any construct Flint cannot compile.
 
+Native code must pay for itself: a function that keeps running in Python soon has its wrapper step
+aside, and a native function whose calls are quick (the wrapper and the arguments' conversion can cost
+more than the call) is timed against its Python version for a few calls, and the faster one is kept.
+
   flint run app.py [args]      FLINT_REPORT=1 prints what ran natively, and why not
                                FLINT_REPORT_JSON=path appends the same, as one JSON line per run
 
@@ -17,6 +21,7 @@ import builtins
 import io
 import os
 import sys
+from time import perf_counter
 
 from flintlang import launch
 from flintlang.launch import exec_main, main_module, plain_marker, print_exception  # noqa: F401
@@ -26,6 +31,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MUTATORS = {"append", "extend", "insert", "pop", "remove", "sort", "reverse", "clear", "add", "discard",
             "update", "setdefault", "popleft", "appendleft", "__setitem__"}
 REPORT = os.environ.get("FLINT_REPORT") == "1"
+RETIRE = 16       # calls in Python, all for signatures that cannot be native, before a wrapper steps aside
+SAMPLES = 8       # timed calls each way, native and Python, for a function whose native call is cheap
+CHEAP = 50e-6     # a native call quicker than this (in seconds) may cost more in the wrapper than it saves
 REPORT_JSON = os.environ.get("FLINT_REPORT_JSON")
 
 
@@ -108,6 +116,20 @@ def _utf8(s):
 
 def type_sig(v):
     """The Flint annotation for a runtime value, or None if it has no compiled equivalent."""
+    t = type(v)  # the common exact types first: this runs for every argument of every wrapped call
+    if t is int:
+        return "int" if -9223372036854775808 <= v <= 9223372036854775807 else None
+    if t is str:
+        return "str" if v.isascii() or _utf8(v) else None
+    if t is float:
+        return "float"
+    if t is list:
+        if not v:
+            return None
+        e = type_sig(v[0])
+        return None if e is None else f"list[{e}]"
+    if t is bool:
+        return "bool"
     if type(v) is Frozen:
         if not v:
             return None
@@ -305,6 +327,27 @@ class Decisions:
             pass
 
 
+def escaping_names(tree):
+    """Names the program uses other than by calling them (`f`, not `f(...)`): all of them if it can reach
+    its globals dynamically. A function whose name never escapes can be rebound without anyone noticing."""
+    from flintlang.outline import DYNAMIC
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id in DYNAMIC or isinstance(n, ast.Attribute) and n.attr in ("modules", "__dict__"):
+            return Everything()
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in called:
+            out.add(n.id)
+    return out
+
+
+class Everything:
+    """The set of every name."""
+
+    def __contains__(self, x):
+        return True
+
+
 def is_jit(d):
     return (isinstance(d, ast.Name) and d.id == "jit") or (isinstance(d, ast.Attribute) and d.attr == "jit")
 
@@ -326,6 +369,10 @@ class Hybrid:
         self.outlining = False   # flint run: functions that stay in Python get their loops outlined
         self.py_impls = {}       # function name -> the Python function to run when it is not native
         self.loops = {}          # synthetic loop function -> (function, line)
+        self.plain_fns = {}      # function name -> its Python function as written (no loops outlined)
+        self.retired = set()     # functions whose callers now reach their Python version directly
+        self.adaptive = False    # flint run: measure tiny native calls, retire wrappers that only run Python
+        self.escapes = escaping_names(tree)
         self.originals = dict(self.defs)  # nothing changes these nodes: outlining works on a deep copy
 
     def stdin(self):
@@ -466,7 +513,7 @@ class Hybrid:
         impl = self.py_impls.get(name)
         if impl is not None:
             return impl
-        impl = self.py_impls[name] = fn
+        impl = self.py_impls[name] = self.plain_fns[name] = fn
         if not self.outlining or name not in self.originals:
             return impl
         try:
@@ -497,22 +544,29 @@ class Hybrid:
         return impl
 
     def wrap(self, fn, name):
-        cache = {}
+        cache = {}    # signature -> native function, or None to run in Python
+        trials = {}   # signature -> [calls, native seconds, Python seconds] while that is being measured
         hybrid = self
         orig = fn
+        python_calls = [0]
+
+        def py():
+            return hybrid.python_impl(name, orig) if hybrid.outlining else orig
 
         def call(*args, **kw):
-            fn = hybrid.python_impl(name, orig) if hybrid.outlining else orig
+            if name in hybrid.retired:
+                return py()(*args, **kw)
             if kw:
-                return fn(*args, **kw)
-            sig = tuple(type_sig(a) for a in args)
+                return py()(*args, **kw)
+            t0 = perf_counter() if trials else 0.0
+            sig = tuple(map(type_sig, args))
             if None in sig:
                 if REPORT or REPORT_JSON:
                     i = sig.index(None)
                     shown = tuple(s or "?" for s in sig)
                     if (name, shown) not in hybrid.report:
                         hybrid.report[(name, shown)] = f"python: argument {i + 1} is {unsupported_value(args[i])}"
-                return fn(*args)
+                return python(args, 256)
             impl = cache.get(sig, False)
             if impl:
                 deps = hybrid.deps.get((name, sig))
@@ -524,8 +578,42 @@ class Hybrid:
                 except Exception as e:  # noqa: BLE001 - a Flint bug must not break the program
                     impl = hybrid.internal(name, sig, e) and None
                 cache[sig] = impl
+                if impl is not None and hybrid.adaptive and hybrid.may_measure(name):
+                    trials[sig] = [0, 0.0, 0.0]
+                    t0 = perf_counter()
             if impl is None:
-                return fn(*args)
+                return python(args, RETIRE)
+            trial = trials.get(sig) if trials else None
+            if trial is None:
+                return native(impl, sig, args)
+            n = trial[0]
+            trial[0] = n + 1
+            if n < 2 or n % 2 == 0 or hybrid.stdin_data is not None:  # native (after stdin is read: always)
+                out = native(impl, sig, args)
+                trial[1] += perf_counter() - t0
+                if n == 1 and trial[1] > 2 * CHEAP or hybrid.stdin_data is not None:
+                    del trials[sig]  # it has work to do, or it read the stdin: native from now on
+                    return out
+            else:
+                t1 = perf_counter()
+                out = orig(*args)  # as written: what python3 runs, without native loops outlined from it
+                trial[2] += perf_counter() - t1
+            if trial[0] == 2 * SAMPLES + 2:
+                del trials[sig]
+                nat, pyt = trial[1] / (SAMPLES + 2), trial[2] / SAMPLES
+                if nat > pyt:
+                    cache[sig] = None  # the wrapper and the arguments' conversion cost more than native code saves
+                    hybrid.report[(name, sig)] = ("python: a native call costs more than it saves "
+                                                  f"({nat * 1e6:.1f} us native, {pyt * 1e6:.1f} us in Python)")
+            return out
+
+        def python(args, enough):
+            python_calls[0] += 1
+            if python_calls[0] >= enough and hybrid.adaptive and not any(cache.values()):
+                hybrid.retire(name, call)
+            return py()(*args)
+
+        def native(impl, sig, args):
             try:
                 return impl(*args)
             except RuntimeError as e:
@@ -534,10 +622,31 @@ class Hybrid:
                 hybrid.replay_stdin()
                 why = str(e).partition(": ")[2] or "unknown"
                 hybrid.report[(name, sig)] = f"native, but a call fell back to python ({why})"
-                return fn(*args)
+                return py()(*args)
+
         call.__name__ = name
         call.__wrapped__ = fn
         return call
+
+    def may_measure(self, name):
+        """Whether calls of `name` may alternate between native and Python code to time both: not when
+        the function is recursive, since its Python version would time calls of its own native version."""
+        return not any(name in called_names(f) for f in self.closure(name))
+
+    def retire(self, name, wrapper):
+        """`name` has only run in Python so far, often enough: from now on its wrapper only passes calls
+        on, and where nothing can tell, callers reach the Python function directly. A loop outlined from
+        a function that runs in Python goes back inside it once all of that function's loops are retired."""
+        self.retired.add(name)
+        if name not in self.escapes and self.globals.get(name) is wrapper:
+            # Only ever called by name (never stored, passed or compared), so rebinding it is invisible.
+            self.globals[name] = self.python_impl(name, wrapper.__wrapped__) if self.outlining else wrapper.__wrapped__
+        parent = self.loops.get(name, (None,))[0]
+        if parent in self.plain_fns and all(n in self.retired for n, (p, _) in self.loops.items() if p == parent):
+            outlined = self.py_impls.get(parent)
+            self.py_impls[parent] = self.plain_fns[parent]
+            if outlined is not None and self.globals.get(parent) is outlined:
+                self.globals[parent] = self.plain_fns[parent]
 
 
 _modules = {}
@@ -577,15 +686,16 @@ def main(argv):
     if tree is None:
         return launch.run_plain(path, argv)  # which reports the SyntaxError as python3 does
     h = Hybrid(path, tree)
+    g = main_module(path).__dict__
+    h.globals = g
+    h.outlining = os.environ.get("FLINT_OUTLINE", "1") != "0"
+    h.adaptive = os.environ.get("FLINT_ADAPT", "1") != "0"
     body = []
     for s in tree.body:
         body.append(s)
         if isinstance(s, ast.FunctionDef) and has_loop(s) and not s.decorator_list:
             body.append(ast.parse(f"{s.name} = __flint_wrap__({s.name}, {s.name!r})").body[0])
     run_tree = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
-    g = main_module(path).__dict__
-    h.globals = g
-    h.outlining = os.environ.get("FLINT_OUTLINE", "1") != "0"
     builtins.__flint_wrap__ = h.wrap
     builtins.__flint_stdin__ = h.stdin
     sys.argv = list(argv)  # argv[0] as given, as CPython leaves it
