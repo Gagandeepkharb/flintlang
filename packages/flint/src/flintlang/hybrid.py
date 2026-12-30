@@ -34,6 +34,7 @@ REPORT = os.environ.get("FLINT_REPORT") == "1"
 RETIRE = 16       # calls in Python, all for signatures that cannot be native, before a wrapper steps aside
 SAMPLES = 8       # timed calls each way, native and Python, for a function whose native call is cheap
 CHEAP = 50e-6     # a native call quicker than this (in seconds) may cost more in the wrapper than it saves
+PAYOFF = 20       # native code assumed at most this many times faster, when weighing it against hybrid's setup
 REPORT_JSON = os.environ.get("FLINT_REPORT_JSON")
 
 
@@ -373,6 +374,8 @@ class Hybrid:
         self.retired = set()     # functions whose callers now reach their Python version directly
         self.adaptive = False    # flint run: measure tiny native calls, retire wrappers that only run Python
         self.escapes = escaping_names(tree)
+        self.native_time = 0.0   # seconds spent in native calls (and in the wrapper code around them)
+        self.started = None      # when the program's own code started, after hybrid's own setup
         self.originals = dict(self.defs)  # nothing changes these nodes: outlining works on a deep copy
 
     def stdin(self):
@@ -614,15 +617,18 @@ class Hybrid:
             return py()(*args)
 
         def native(impl, sig, args):
+            t = perf_counter()
             try:
                 return impl(*args)
             except RuntimeError as e:
                 if not str(e).startswith("__flint_fallback__"):
                     raise
-                hybrid.replay_stdin()
                 why = str(e).partition(": ")[2] or "unknown"
-                hybrid.report[(name, sig)] = f"native, but a call fell back to python ({why})"
-                return py()(*args)
+            finally:
+                hybrid.native_time += perf_counter() - t
+            hybrid.replay_stdin()
+            hybrid.report[(name, sig)] = f"native, but a call fell back to python ({why})"
+            return py()(*args)
 
         call.__name__ = name
         call.__wrapped__ = fn
@@ -713,7 +719,9 @@ def main(argv):
                 ns = {}
                 exec(compile(ast.Module(body=[f], type_ignores=[]), path, "exec"), g, ns)
                 g[f.name] = h.wrap(ns[f.name], f.name)
-            return compile(run_tree, path, "exec")
+            code = compile(run_tree, path, "exec")
+            h.started = perf_counter()
+            return code
         except SyntaxError:
             pass
         return compile(src, path, "exec", dont_inherit=True)  # raises it as Python does, from the program as written
@@ -737,19 +745,28 @@ def main(argv):
 
 
 def remember_plain(h, path, args):
-    """If no function ran natively, a run with the same arguments next time is plain CPython (see launch.py);
-    else forget any such marker. Hybrid's analysis and wrappers would only cost time."""
-    marker = plain_marker(run_memo(path), args)
+    """Whether the next run with the same arguments can skip hybrid mode (see launch.py): plain CPython if
+    no function ran natively, or the native calls took so little time that even at PAYOFF times faster than
+    Python they saved less than hybrid's setup cost; else forget any such marker. A native binary that
+    restarted in CPython is remembered too, so the next run starts in CPython."""
+    memo = run_memo(path)
+    took = perf_counter() - launch.T0
+    if os.environ.get("FLINT_RERUN_WHY"):
+        rerun = plain_marker(memo, args, "rerun")
+        if os.environ.get("FLINT_RERUN_REMEMBERED"):
+            launch.on_probation(rerun)
+        else:
+            launch.remember(rerun, took, os.environ["FLINT_RERUN_WHY"])
+    marker = plain_marker(memo, args)
     native = any(how.startswith("native") for how in h.report.values())
-    try:
-        if native:
-            if os.path.exists(marker):
-                os.remove(marker)
-        elif not os.path.exists(marker):
-            os.makedirs(launch.CACHE, exist_ok=True)
-            open(marker, "w").close()
-    except OSError:
-        pass
+    setup = (h.started or launch.T0) - launch.T0
+    if native and h.native_time * PAYOFF >= setup:
+        try:
+            os.remove(marker)
+        except OSError:
+            pass
+    else:
+        launch.remember(marker, took)
 
 
 def write_json_report(h, path):

@@ -51,10 +51,23 @@ def test_a_run_that_compiled_nothing_is_plain_cpython_next_time(tmp_path):
 
 
 def test_native_code_keeps_the_hybrid_runner(tmp_path):
-    want, got = runs(tmp_path, "import re\ndef f(n):\n    s = 0\n    for i in range(n):\n        s += i * i\n"
-                     "    return s\nprint(f(100000))\n", times=2)
+    want, got = runs(tmp_path, "import re\ndef f(n):\n    s = 0\n    for i in range(n):\n        s += i * i % 7\n"
+                     "    return s\nprint(f(20000000))\n", times=2)
     assert got == [want, want]
     assert not any(n.startswith("plain-") for n in os.listdir(tmp_path / "cache"))
+
+
+def test_native_code_that_saves_less_than_hybrid_costs_is_skipped_next_time(tmp_path):
+    want, got = runs(tmp_path, "import re\ndef f(n):\n    s = 0\n    for i in range(n):\n        s += i\n"
+                     "    return s\nprint(f(10))\n", times=2)
+    assert got == [want, want]
+    assert any(n.startswith("plain-") for n in os.listdir(tmp_path / "cache"))
+
+
+def test_a_binary_that_restarted_in_python_starts_there_next_time(tmp_path):
+    want, got = runs(tmp_path, "x = 2 ** 62\nfor i in range(3):\n    x *= 2\nprint(x)\n")
+    assert got == [want] * 3
+    assert any(n.startswith("rerun-") for n in os.listdir(tmp_path / "cache"))
 
 
 def test_editing_the_program_is_seen(tmp_path):

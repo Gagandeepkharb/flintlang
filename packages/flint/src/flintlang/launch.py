@@ -14,6 +14,9 @@ always right; this one only skips work.
 """
 import os
 import sys
+from time import perf_counter
+
+T0 = perf_counter()  # about when `flint run` started: what a run costs is measured from here
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
@@ -64,9 +67,38 @@ def index_key(path):
     return "\0".join(map(str, parts))
 
 
-def plain_marker(memo, args):
-    """The file whose presence says: this program, run with these arguments, compiled nothing natively last time."""
-    return os.path.join(CACHE, "plain-" + _sha1(memo + "\0" + "\0".join(args)))
+def plain_marker(memo, args, kind="plain"):
+    """The file whose presence says: this program, run with these arguments, gained nothing from native code
+    last time ("plain"), or its native binary restarted in CPython ("rerun"). It holds how long that run took,
+    and the reason for a restart."""
+    return os.path.join(CACHE, f"{kind}-" + _sha1(memo + "\0" + "\0".join(args)))
+
+
+def recorded(marker):
+    """(seconds, reason) from a marker, or None if there is none."""
+    text = _read(marker)
+    if text is None:
+        return None
+    took, _, why = text.partition("\t")
+    try:
+        return float(took or 0), why
+    except ValueError:
+        return 0.0, why
+
+
+def remember(marker, took, why=""):
+    _write(marker, f"{took:.6f}\t{why}")
+
+
+def on_probation(marker):
+    """A run that a marker sent down a cheaper path but that took much longer than the run that made the
+    marker (bigger input, most likely) drops the marker, so the next run measures again."""
+    rec = recorded(marker)
+    if rec is not None and perf_counter() - T0 > 3 * rec[0] + 0.05:
+        try:
+            os.remove(marker)
+        except OSError:
+            pass
 
 
 def main_module(path):
@@ -116,14 +148,18 @@ def exec_main(make_code, mod):
         sys.stdout.flush()
 
 
-def run_plain(path, argv):
+def run_plain(path, argv, markers=()):
     """The program in plain CPython, in this interpreter: what python3 path args would do."""
     with open(path, "rb") as f:
         src = f.read()
     mod = main_module(path)
     sys.argv = list(argv)
     sys.path.insert(0, os.path.dirname(path))
-    exec_main(lambda: compile(src, path, "exec", dont_inherit=True), mod)
+    try:
+        exec_main(lambda: compile(src, path, "exec", dont_inherit=True), mod)
+    finally:
+        for m in markers:
+            on_probation(m)
 
 
 def fast_run(argv):
@@ -146,19 +182,25 @@ def fast_run(argv):
         return False
     how, _, what = known.partition("\t")
     py = os.environ.get("FLINT_PYTHON", sys.executable)
-    if how == "native" and os.path.exists(what):
+    same_python = os.path.realpath(py) == os.path.realpath(sys.executable)
+    rerun = recorded(plain_marker(memo, argv[2:], "rerun")) if how == "native" and same_python else None
+    if how == "native" and os.path.exists(what) and rerun is None:
         # As compiler.main: if the native run meets something only CPython does exactly, it starts over in CPython.
         os.environ["FLINT_RERUN"] = f"{py}\n{os.path.abspath(path)}\n{SRC}"
         os.execv(what, [what] + argv[2:])
-    if how != "hybrid" or os.path.realpath(py) != os.path.realpath(sys.executable):
+    if not (how == "hybrid" or rerun) or not same_python:
         return False
     MEMO, MEMO_FOR, VERSION = memo, os.path.abspath(path), lines[2]
     report = os.environ.get("FLINT_REPORT") == "1"
-    if report:
+    if rerun:  # last time with these arguments the binary restarted in CPython: start there
+        os.environ["FLINT_RERUN_WHY"] = rerun[1]
+        os.environ["FLINT_RERUN_REMEMBERED"] = "1"
+    elif report:
         sys.stderr.write(f"flint: whole program stays hybrid ({what})\n")
     path = os.path.abspath(path)  # CPython runs a script under its absolute path (tracebacks, __file__)
-    if not report and not os.environ.get("FLINT_REPORT_JSON") and os.path.exists(plain_marker(memo, argv[2:])):
-        run_plain(path, [argv[1]] + argv[2:])
+    plain = plain_marker(memo, argv[2:])
+    if not report and not os.environ.get("FLINT_REPORT_JSON") and os.path.exists(plain):
+        run_plain(path, [argv[1]] + argv[2:], [plain] + ([plain_marker(memo, argv[2:], "rerun")] if rerun else []))
     else:
         from flintlang.hybrid import main as hybrid_main
         hybrid_main([argv[1]] + argv[2:])
