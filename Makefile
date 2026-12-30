@@ -3,7 +3,7 @@ PY ?= .venv/bin/python
 ROUGE_TESTS = $(shell $(PY) -c "import rouge_score, os; print(os.path.dirname(rouge_score.__file__))" 2>/dev/null)
 NX_TESTS = $(shell $(PY) -c "import networkx, os; print(os.path.dirname(networkx.__file__))" 2>/dev/null)/algorithms
 
-.PHONY: setup test test-flint test-nx-flint test-nx-upstream test-rouge test-rouge-upstream bench-nx bench-rouge fuzz
+.PHONY: setup test test-flint test-nx-flint test-nx-upstream test-rouge test-rouge-upstream bench-nx bench-rouge fuzz scoreboard
 
 setup:
 	uv venv --allow-existing --python $${PYTHON_VERSION:-3.13} .venv
@@ -45,3 +45,8 @@ bench-nx:
 
 bench-rouge:
 	$(PY) -W ignore packages/rouge-flint/bench/bench.py all
+
+# Re-measure the scoreboard corpus (adoption/corpus, no model calls) with this checkout's flintlang, and
+# rewrite the tables in adoption/SCOREBOARD.md. Takes about fifteen minutes; TASKS=a,b for a few.
+scoreboard:
+	$(PY) adoption/corpus.py measure --python $(abspath $(PY)) --write $(if $(TASKS),--tasks $(TASKS))

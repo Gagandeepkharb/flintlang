@@ -8,5 +8,7 @@
  "programs": [
   "tsp.py"
  ],
- "other_tools": []
+ "other_tools": [],
+ "runs_note": "the agent ran it with a 60 s search budget; replayed with 5 s",
+ "timing": "runs for a fixed time budget, so it has no speedup to measure"
 }

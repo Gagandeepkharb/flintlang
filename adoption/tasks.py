@@ -11,6 +11,10 @@ import random
 import re
 from collections import Counter, deque
 
+# Fixture size multiplier: 1 gives the files the agents saw; corpus.py measure raises it to time programs
+# on inputs where the work, not interpreter startup, dominates.
+SCALE = 1
+
 
 def nums(text):
     """Every number in the text, commas and $ removed."""
@@ -35,7 +39,7 @@ def setup_logs(d):
     paths = ["/", "/login", "/api/items", "/api/cart", "/static/app.js", "/search", "/checkout"]
     for name in ("access.log", "access.log.1", "access.log.2"):
         lines = []
-        for _ in range(20000):
+        for _ in range(20000 * SCALE):
             ip = "203.0.113.77" if r.random() < 0.06 else r.choice(ips)
             hour = 14 if r.random() < 0.12 else r.randrange(24)
             st = r.choices([200, 301, 404, 500, 503], [80, 5, 9, 4, 2])[0]
@@ -81,7 +85,7 @@ def setup_csv(d):
     rev, units = Counter(), Counter()
     for q in (1, 2, 3):
         rows = ["date,region,product,units,unit_price"]
-        for _ in range(4000):
+        for _ in range(4000 * SCALE):
             reg = r.choices(regions, [18, 20, 17, 19, 26])[0]
             p = r.choices(products, [20, 12, 30, 15, 8, 15])[0]
             u = r.randrange(1, 40)
@@ -107,7 +111,7 @@ def setup_words(d):
     weights = [900, 700, 650, 600, 560] + [400] * 10 + [30] * 300
     for i in range(5):
         words = []
-        for _ in range(30000):
+        for _ in range(30000 * SCALE):
             words.append(r.choice(STOP) if r.random() < 0.45 else r.choices(vocab, weights)[0])
         text = " ".join(words)
         text = ". ".join(s.capitalize() for s in text.split(" . "))
@@ -176,7 +180,7 @@ def check_maze(d, text, exp):
 def setup_events(d):
     r = random.Random(10)
     lines, buys = [], Counter()
-    for _ in range(30000):
+    for _ in range(30000 * SCALE):
         u = "u_4821" if r.random() < 0.01 else f"u_{r.randrange(5000)}"
         ev = r.choices(["view", "click", "purchase", "signup"], [60, 30, 8, 2])[0]
         if u == "u_4821" and r.random() < 0.5:
@@ -245,7 +249,7 @@ def setup_contacts(d):
     first = ["Ana", "Ben", "Chen", "Dara", "Eli", "Fay", "Gus", "Hana", "Ivan", "Jo", "Kai", "Lena"]
     rows = ["name,email,phone"]
     people = []
-    for i in range(300):
+    for i in range(300 * SCALE):
         f = r.choice(first)
         people.append((f"{f} {chr(65 + i % 26)}{i}", f"{f.lower()}.{i}@example.com", f"555{r.randrange(10**6, 10**7)}"))
     out = []
@@ -284,7 +288,7 @@ def check_expenses(d, text, exp):
 def setup_sudoku(d):
     r = random.Random(16)
     puzzles = []
-    for _ in range(50):
+    for _ in range(50 * SCALE):
         base = [[(3 * (i % 3) + i // 3 + j) % 9 + 1 for j in range(9)] for i in range(9)]
         perm = list(range(1, 10))
         r.shuffle(perm)
@@ -324,7 +328,7 @@ def setup_anagrams(d):
     r = random.Random(17)
     group = "least setal slate stale steal stela taels tales teals tesla".split()
     words = set(group) | {"parsley", "players", "replays", "listen", "silent", "enlist"}
-    while len(words) < 50000:
+    while len(words) < 50000 * SCALE:
         words.add("".join(r.choice("bcdfghjklmnpqrstvwxz") + r.choice("aeiouy") for _ in range(r.randrange(2, 5))))
     words = sorted(words)
     r.shuffle(words)
@@ -358,7 +362,7 @@ def check_deps(d, text, exp):
 # 19. reconcile
 def setup_reconcile(d):
     r = random.Random(19)
-    tx = [(f"TX-{i:04d}", f"2026-11-{r.randrange(1, 31):02d}", round(r.uniform(-500, 2500), 2)) for i in range(400)]
+    tx = [(f"TX-{i:04d}", f"2026-11-{r.randrange(1, 31):02d}", round(r.uniform(-500, 2500), 2)) for i in range(400 * SCALE)]
     ledger = tx
     bank = [t for t in tx if t[0] not in ("TX-0193", "TX-0350")] + [("TX-9001", "2026-11-17", -42.0)]
     r.shuffle(bank)
@@ -375,7 +379,7 @@ def check_reconcile(d, text, exp):
 def setup_backtest(d):
     r = random.Random(20)
     p = [100.0]
-    for _ in range(999):
+    for _ in range(999 * SCALE):
         p.append(round(p[-1] * (1 + r.gauss(0.0004, 0.015)), 2))
     write(d, "prices.csv", "date,close\n" + "\n".join(f"day{i + 1},{x}" for i, x in enumerate(p)) + "\n")
     return {"hold": 10000 * p[-1] / p[0]}

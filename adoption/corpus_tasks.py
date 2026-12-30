@@ -9,6 +9,10 @@ import random
 
 from tasks import write
 
+# Fixture size multiplier: 1 gives the files the agents saw; corpus.py measure raises it to time programs
+# on inputs where the work, not interpreter startup, dominates.
+SCALE = 1
+
 FIRST = ["José", "Zoë", "Łukasz", "Søren", "Amélie", "Björn", "Chloé", "Dmitri", "Emma", "Fatima", "Günther",
          "Hiroshi", "Inés", "Jürgen", "Kofi", "Liam", "María", "Noah", "Olivia", "Priya", "Raúl", "Sofía", "Tomás",
          "Wei", "Yuki", "Zoltán", "Ana", "Ben", "Chen", "David"]
@@ -40,7 +44,7 @@ def sentence(r, n=12):
 def setup_customers(d):
     r = random.Random(101)
     rows = ["id,name,email,country,signup_date,lifetime_value"]
-    for i in range(20000):
+    for i in range(20000 * SCALE):
         f, l = r.choice(FIRST), r.choice(LAST)
         rows.append(f"{i},{f} {l},{f.lower()}.{i}@example.com,{r.choice(COUNTRIES)},"
                     f"2026-{r.randrange(1, 13):02d}-{r.randrange(1, 29):02d},{r.uniform(0, 3000):.2f}")
@@ -56,7 +60,7 @@ def setup_reviews(d):
     filler = {"en": "the room was and staff".split(), "fr": "la chambre était et le personnel".split(),
               "de": "das Zimmer war und das Personal".split(), "es": "la habitación era y el personal".split()}
     lines = []
-    for i in range(15000):
+    for i in range(15000 * SCALE):
         lang = r.choice(list(pos))
         stars = r.randrange(1, 6)
         bag = pos[lang] if stars >= 4 else neg[lang] if stars <= 2 else pos[lang] + neg[lang]
@@ -70,7 +74,7 @@ def setup_slugs(d):
     extra = ["Café", "Crème brûlée", "Ångström", "Naïve", "Déjà vu", "Smörgåsbord", "Jalapeño", "Über", "Façade",
              "Piñata", "Résumé", "Zürich", "São Paulo", "Mañana", "Fiancée", "Coöperation", "Straße", "Œuvre"]
     titles = []
-    for _ in range(5000):
+    for _ in range(5000 * SCALE):
         parts = [r.choice(WORDS + extra).title() for _ in range(r.randrange(3, 9))]
         if r.random() < 0.3:
             parts.insert(r.randrange(len(parts)), r.choice(["&", "—", "–", ":", "!", "?", "(2026)", "#1", "100%"]))
@@ -84,7 +88,7 @@ def setup_slugs(d):
 
 def setup_cipher(d):
     r = random.Random(105)
-    text = " ".join(sentence(r, r.randrange(8, 20)) for _ in range(3000)).upper()
+    text = " ".join(sentence(r, r.randrange(8, 20)) for _ in range(3000 * SCALE)).upper()
     k = 17
     enc = "".join(chr((ord(c) - 65 + k) % 26 + 65) if c.isalpha() else c for c in text)
     write(d, "secret.txt", enc + "\n")
@@ -95,7 +99,7 @@ def setup_toc(d):
     heads = ["Installation", "Configuración", "Überblick", "Getting started", "API reference", "FAQ", "Déploiement",
              "Troubleshooting", "Contributing", "License", "Changelog", "Sécurité", "Performance tuning", "Ç'est fini"]
     out = ["# Project Handbook", ""]
-    for _ in range(1500):
+    for _ in range(1500 * SCALE):
         lvl = r.choice([2, 2, 3, 3, 3, 4])
         h = r.choice(heads) + ("" if r.random() < 0.6 else f" {r.randrange(1, 50)}")
         out += ["#" * lvl + " " + h, "", sentence(r), "", "```", "# not a heading", "```", ""]
@@ -113,7 +117,7 @@ def setup_exprs(d):
         op = r.choice("+-*/")
         e = f"{expr(depth - 1)} {op} {expr(depth - 1)}"
         return f"({e})" if r.random() < 0.5 else e
-    write(d, "exprs.txt", "\n".join(expr(6) for _ in range(20000)) + "\n")
+    write(d, "exprs.txt", "\n".join(expr(6) for _ in range(20000 * SCALE)) + "\n")
 
 
 def setup_json(d):
@@ -127,7 +131,7 @@ def setup_json(d):
         if k < 0.65:
             return [val(depth - 1) for _ in range(r.randrange(0, 6))]
         return {f"{r.choice(WORDS)}_{i}": val(depth - 1) for i in range(r.randrange(0, 6))}
-    write(d, "config.json", json.dumps({"services": [val(6) for _ in range(300)], "owner": "Zoë Müller"},
+    write(d, "config.json", json.dumps({"services": [val(6) for _ in range(300 * SCALE)], "owner": "Zoë Müller"},
                                        ensure_ascii=False, indent=2) + "\n")
 
 
@@ -144,7 +148,7 @@ def setup_roman(d):
             while n >= v:
                 s, n = s + t, n - v
         return s
-    lines = [rom(r.randrange(1, 4000)) for _ in range(50000)]
+    lines = [rom(r.randrange(1, 4000)) for _ in range(50000 * SCALE)]
     for _ in range(300):
         lines[r.randrange(len(lines))] = r.choice(["IIII", "VV", "IC", "MMMM", "XM", "ABC", "IIX", "LL", ""])
     write(d, "roman.txt", "\n".join(lines) + "\n")
@@ -161,7 +165,7 @@ def setup_library(d):
     write(d, "books.csv", "\n".join(books) + "\n")
     loans = ["loan_id,isbn,member,borrowed,returned"]
     isbns = [b.split(",")[0] for b in books[1:]]
-    for i in range(40000):
+    for i in range(40000 * SCALE):
         m, day = r.randrange(1, 12), r.randrange(1, 29)
         ret = "" if r.random() < 0.15 else f"2026-{min(12, m + r.randrange(0, 2)):02d}-{r.randrange(1, 29):02d}"
         loans.append(f"L{i},{r.choice(isbns)},{person(r)},2026-{m:02d}-{day:02d},{ret}")
@@ -174,7 +178,7 @@ def setup_grades(d):
     r = random.Random(114)
     courses = ["Mathematics", "Physics", "Literature", "History", "Chemistry", "Música", "Français", "Economics"]
     rows = ["student,course,assignment,score,max_score"]
-    students = sorted({person(r) for _ in range(900)})
+    students = sorted({person(r) for _ in range(900 * SCALE)})
     for s in students:
         for c in r.sample(courses, r.randrange(3, 7)):
             base = r.gauss(72, 12)
@@ -186,7 +190,7 @@ def setup_grades(d):
 
 def setup_payroll(d):
     r = random.Random(115)
-    emps = [(f"E{i:03d}", person(r), round(r.uniform(15, 60), 2)) for i in range(300)]
+    emps = [(f"E{i:03d}", person(r), round(r.uniform(15, 60), 2)) for i in range(300 * SCALE)]
     write(d, "employees.csv", "id,name,hourly_rate\n" + "\n".join(f"{a},{b},{c}" for a, b, c in emps) + "\n")
     rows = ["employee_id,date,clock_in,clock_out"]
     for e, _, _ in emps:
@@ -224,7 +228,7 @@ def setup_tsp(d):
 
 def setup_latency(d):
     r = random.Random(120)
-    write(d, "latency.txt", "\n".join(f"{r.lognormvariate(4, 0.6):.2f}" for _ in range(300000)) + "\n")
+    write(d, "latency.txt", "\n".join(f"{r.lognormvariate(4, 0.6):.2f}" for _ in range(300000 * SCALE)) + "\n")
 
 
 def setup_invoices(d):
@@ -233,7 +237,7 @@ def setup_invoices(d):
     customers = [{"id": i, "name": person(r), "country": r.choice(list(vat)), "city": r.choice(CITIES)} for i in range(400)]
     orders = [{"order": f"O-{i}", "customer": r.randrange(400),
                "lines": [{"item": r.choice(WORDS), "qty": r.randrange(1, 9), "price": round(r.uniform(1, 200), 2)}
-                         for _ in range(r.randrange(1, 6))]} for i in range(6000)]
+                         for _ in range(r.randrange(1, 6))]} for i in range(6000 * SCALE)]
     write(d, "customers.json", json.dumps(customers, ensure_ascii=False, indent=1) + "\n")
     write(d, "orders.json", json.dumps(orders, ensure_ascii=False) + "\n")
     write(d, "vat_rates.json", json.dumps(vat) + "\n")
@@ -263,7 +267,7 @@ def setup_routes(d):
     r = random.Random(124)
     airports = ["LHR", "CDG", "FRA", "AMS", "MAD", "BCN", "FCO", "ZRH", "VIE", "CPH", "OSL", "ARN", "HEL", "WAW",
                 "PRG", "BUD", "IST", "ATH", "LIS", "DUB", "EDI", "MUC", "BER", "BRU", "GVA"] + \
-        [f"X{i:02d}" for i in range(300)]
+        [f"X{i:02d}" for i in range(300 * SCALE)]
     rows = ["from,to,price,airline"]
     for a in airports:
         for b in r.sample(airports, 8):
@@ -300,7 +304,7 @@ def setup_islands(d):
 
 def setup_friends(d):
     r = random.Random(128)
-    users = sorted({person(r) for _ in range(3000)})
+    users = sorted({person(r) for _ in range(3000 * SCALE)})
     rows = ["user,friend"]
     for u in users:
         for v in r.sample(users, r.randrange(2, 12)):
@@ -341,19 +345,19 @@ def setup_typos(d):
 def setup_hands(d):
     r = random.Random(131)
     deck = [v + s for v in "23456789TJQKA" for s in "CDHS"]
-    write(d, "poker.txt", "\n".join(" ".join(r.sample(deck, 10)) for _ in range(20000)) + "\n")
+    write(d, "poker.txt", "\n".join(" ".join(r.sample(deck, 10)) for _ in range(20000 * SCALE)) + "\n")
 
 
 # --- algorithms -------------------------------------------------------------------------------------
 
 def setup_stream(d):
     r = random.Random(132)
-    write(d, "stream.txt", "\n".join(str(r.randrange(-10**6, 10**6)) for _ in range(200000)) + "\n")
+    write(d, "stream.txt", "\n".join(str(r.randrange(-10**6, 10**6)) for _ in range(200000 * SCALE)) + "\n")
 
 
 def setup_book(d):
     r = random.Random(133)
-    write(d, "book.txt", "\n".join(sentence(r, r.randrange(5, 18)) for _ in range(30000)) + "\nÉpilogue — fin.\n")
+    write(d, "book.txt", "\n".join(sentence(r, r.randrange(5, 18)) for _ in range(30000 * SCALE)) + "\nÉpilogue — fin.\n")
 
 
 def setup_matrix(d):
@@ -364,7 +368,7 @@ def setup_matrix(d):
 
 def setup_nums(d):
     r = random.Random(135)
-    write(d, "nums.txt", "\n".join(str(r.randrange(10**9)) for _ in range(200000)) + "\n")
+    write(d, "nums.txt", "\n".join(str(r.randrange(10**9)) for _ in range(200000 * SCALE)) + "\n")
 
 
 
@@ -374,7 +378,7 @@ def setup_ratelimit(d):
     rows = []
     t = 0.0
     clients = [f"{r.randrange(1, 255)}.{r.randrange(255)}.{r.randrange(255)}.{r.randrange(255)}" for _ in range(300)]
-    for _ in range(60000):
+    for _ in range(60000 * SCALE):
         t += r.expovariate(400)
         rows.append(f"{t:.4f} {r.choice(clients) if r.random() > 0.1 else clients[7]} GET /api/{r.choice(WORDS)}")
     write(d, "requests.log", "\n".join(rows) + "\n")
@@ -382,7 +386,7 @@ def setup_ratelimit(d):
 
 def setup_project(d):
     r = random.Random(138)
-    for i in range(600):
+    for i in range(600 * SCALE):
         parts = [r.choice(["src", "docs", "assets", "tests", "build", "vendor", "données", "résumés"])]
         parts += [r.choice(WORDS) for _ in range(r.randrange(0, 3))]
         write(d, "project/" + "/".join(parts) + f"/file{i}.{r.choice(['txt', 'bin', 'md', 'py', 'json'])}",
@@ -392,7 +396,7 @@ def setup_project(d):
 def setup_texts(d):
     r = random.Random(139)
     for i in range(15):
-        body = "\n".join(sentence(r) + (" Ça va? Ünïcödé ✓" if r.random() < 0.05 else "") for _ in range(r.randrange(500, 3000)))
+        body = "\n".join(sentence(r) + (" Ça va? Ünïcödé ✓" if r.random() < 0.05 else "") for _ in range(r.randrange(500, 3000) * SCALE))
         write(d, f"texts/doc{i:02d}.txt", body + "\n")
 
 

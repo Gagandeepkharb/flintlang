@@ -15,6 +15,7 @@ compares stdout, exit status and the files each run leaves behind. See SCOREBOAR
 import argparse
 import ast
 import gzip
+import inspect
 import json
 import math
 import os
@@ -25,6 +26,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -182,18 +184,45 @@ def task_dirs(sel):
     return [n for n in names if not sel or n in sel.split(",")]
 
 
-def materialise(name, work):
-    """A fresh copy of the task directory at `work`: fixtures unzipped, programs with their saved mtimes."""
+SETUPS = {n: s for n, _, s in ALL}
+_scale_lock = threading.Lock()
+
+
+def scalable(name):
+    return "SCALE" in inspect.getsource(SETUPS[name])
+
+
+def scaled_fixtures(name, scale):
+    """The task's fixtures generated at `scale` times their size (once; kept with the scratch cache)."""
+    d = os.path.join(tempfile.gettempdir(), "flint-scoreboard", f"fixtures-x{scale}", name)
+    if not os.path.exists(os.path.join(d, ".done")):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        with _scale_lock:
+            tasks.SCALE = corpus_tasks.SCALE = scale
+            try:
+                SETUPS[name](d)
+            finally:
+                tasks.SCALE = corpus_tasks.SCALE = 1
+        open(os.path.join(d, ".done"), "w").close()
+    return d
+
+
+def materialise(name, work, scale=1):
+    """A fresh copy of the task directory at `work`: fixtures unzipped (or generated at `scale` times their
+    size), programs with their saved mtimes."""
     shutil.rmtree(work, ignore_errors=True)
     src = os.path.join(CORPUS, name)
     meta = json.load(open(os.path.join(src, "meta.json")))
-    fx = os.path.join(src, "fixtures")
+    fx = os.path.join(src, "fixtures") if scale == 1 else scaled_fixtures(name, scale)
     for root, _, files in os.walk(fx):
         for f in files:
+            if f == ".done":
+                continue
             p = os.path.join(root, f)
             rel = os.path.relpath(p, fx)
             os.makedirs(os.path.join(work, os.path.dirname(rel)), exist_ok=True)
-            if f.endswith(".gz"):
+            if f.endswith(".gz") and scale == 1:
                 with gzip.open(p) as g, open(os.path.join(work, rel[:-3]), "wb") as o:
                     o.write(g.read())
             else:
@@ -215,9 +244,9 @@ def outputs(work, before):
     return out
 
 
-def replay(name, work, interp, env, timeout):
+def replay(name, work, interp, env, timeout, scale=1):
     """Run the recorded commands in order in a fresh copy. Returns (stdout of each, exit codes, files, seconds)."""
-    meta = materialise(name, work)
+    meta = materialise(name, work, scale)
     runs = json.load(open(os.path.join(CORPUS, name, "runs.json")))
     before = snapshot(work)
     outs, codes, total = [], [], 0.0
@@ -289,7 +318,7 @@ def static_loops(path):
     return out
 
 
-def measure_one(name, py, flint, src, cache, timeout):
+def measure_one(name, py, flint, src, cache, timeout, scale):
     work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name)
     meta = json.load(open(os.path.join(CORPUS, name, "meta.json")))
     base = {k: v for k, v in os.environ.items() if not k.startswith("FLINT_") and k != "PYTHONPATH"}
@@ -330,6 +359,22 @@ def measure_one(name, py, flint, src, cache, timeout):
     row["rerun_why"] = sorted({r["rerun_why"] for r in reports if r.get("rerun_why")})
     row["hybrid_why"] = next((r["hybrid_why"] for r in reports if r.get("hybrid_why")), None)
     row["static"] = [x for rel in meta["programs"] for x in static_loops(os.path.join(CORPUS, name, rel))]
+    if scale > 1 and scalable(name):
+        # Time on inputs `scale` times bigger, so the work dominates rather than interpreter startup.
+        big = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + ".report-big.jsonl")
+        if os.path.exists(big):
+            os.remove(big)
+        b1 = replay(name, work, [py], base, timeout * 3, scale)
+        b0 = replay(name, work, flint, {**fbase, "FLINT_REPORT_JSON": big}, timeout * 3, scale)
+        b2 = replay(name, work, flint, fbase, timeout * 3, scale)
+        row["scale"] = scale
+        row["identical_scaled"] = same(b1, b0, not deterministic) and same(b1, b2, not deterministic)
+        if not row["identical_scaled"]:
+            row["diff_scaled"] = first_diff(b1, b0 if not same(b1, b0, not deterministic) else b2)
+        row["python_s_x1"], row["flint_s_x1"] = row["python_s"], row["flint_s"]
+        row["python_s"], row["flint_s"] = round(b1[3], 4), round(b2[3], 4)
+        big_reports = [json.loads(line) for line in open(big)] if os.path.exists(big) else []
+        row["rerun_why_scaled"] = sorted({r["rerun_why"] for r in big_reports if r.get("rerun_why")})
     return row
 
 
@@ -359,7 +404,7 @@ def cmd_measure(a):
     if a.tasks and os.path.exists(BOARD):
         rows = {r["task"]: r for r in json.load(open(BOARD))["programs"]}
     with ThreadPoolExecutor(a.jobs) as ex:
-        for row in ex.map(lambda n: measure_one(n, py, flint, src, cache, a.timeout), names):
+        for row in ex.map(lambda n: measure_one(n, py, flint, src, cache, a.timeout, a.scale), names):
             rows[row["task"]] = row
             sp = row["python_s"] / row["flint_s"] if row["flint_s"] else 0
             print(f"{row['task']:12} {row['mode']:26} same={row['identical']!s:5} py {row['python_s']:7.2f}s "
@@ -367,136 +412,304 @@ def cmd_measure(a):
     py_version = subprocess.run([py, "--version"], capture_output=True, text=True).stdout.strip()
     flint_rev = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude", "*"], cwd=src,
                                capture_output=True, text=True).stdout.strip()
+    board = {"python": py_version, "flint_commit": flint_rev, "date": time.strftime("%Y-%m-%d"),
+             "scale": a.scale, "programs": [rows[n] for n in sorted(rows)]}
     with open(BOARD, "w") as f:
-        json.dump({"python": py_version, "flint_commit": flint_rev, "date": time.strftime("%Y-%m-%d"),
-                   "programs": [rows[n] for n in sorted(rows)]}, f, indent=1)
-        f.write("\n")
+        f.write(scrub_report(json.dumps(board, indent=1)) + "\n")  # no local paths in the committed file
+    a.write = a.write_board
     cmd_table(a)
 
 
 # ---------- the tables
 
-# Each fallback message goes into the first category whose pattern matches it.
+NATIVE_MODULES = {"sys", "math", "heapq", "bisect", "collections", "string", "dataclasses", "typing", "__future__"}
+
+# A fallback message goes into the first category whose pattern matches it.
 CATEGORIES = [
-    ("Python libraries (re, json, csv, datetime, ...)", r"uses Python libraries|module|import|library|imports"),
-    ("generators (yield)", r"yield|generator"),
-    ("nested functions / closures", r"nested function|closure|def inside"),
-    ("functions as values (callbacks, key= functions)", r"is a function|functions as values|passing functions|callable"),
-    ("non-ASCII strings", r"non-ASCII|ascii"),
-    ("None values / Optional", r"\bNone\b"),
-    ("classes: inheritance", r"inherit|base class|super\(\)"),
-    ("classes: other unsupported class features", r"class|attribute|dataclass|instance|property|staticmethod|classmethod|method"),
-    ("*args / **kwargs / keyword arguments", r"\*args|\*\*kwargs|keyword"),
-    ("exceptions (user exception classes, try/finally)", r"exception|try|finally|raise"),
-    ("ints beyond 64 bits", r"64 bits|overflow|big int|arbitrary"),
-    ("mixed or changing types", r"type|cannot be both|one type|mix"),
-    ("shares mutable state with Python (globals, arguments)", r"changes a container|global|shares|mutat"),
-    ("internal error / backend", r"internal error|backend|rejected"),
+    ("internal compiler error", r"internal error|backend rejected|list index out of range|object has no attribute"),
+    ("non-ASCII strings", r"non-ASCII"),
+    ("ints past 64 bits", r"64 bits"),
+    ("open() keyword arguments (encoding=, newline=, errors=)", r"open\((encoding|newline|errors)="),
+    ("`__file__` / `__doc__` module globals", r"name __(file|doc)__ is not defined"),
+    ("import inside a block (e.g. under `if __name__`)", r"name (os|re|json|time|random|argparse|pathlib) is not defined"),
+    ("builtin types as values (argparse `type=float`, ...)", r"name (int|float|bool|str|list|dict|set|tuple) is not defined"),
+    ("`*` unpacking in calls (`zip(*rows)`, `main(*sys.argv[1:])`)", r"\*args unpacking|unpacking in a call"),
+    ("nested functions / closures", r"nested function|closure"),
+    ("generators (`yield`, `yield from`)", r"yield|generator"),
+    ("decorators (`functools.lru_cache`, ...)", r"decorat"),
+    ("lambdas outside `key=` / `map()`", r"lambda"),
+    ("class inheritance", r"inheritance"),
+    ("`None` values / Optional", r"\bnone\b|\bNone\b"),
+    ("library values inside compiled code (results of re, json, csv, ...)",
+     r"a Python value meets|of a Python value|not a py\b|unpack a py|a py\b|calls Python libraries|uses Python libraries"),
+    ("one variable holding different types", r"type mismatch|mixes kinds"),
+    ("argument is a library object (argparse Namespace, Random, Path, ndarray, ...)", r"^argument \d+ is an? (?!empty)"),
+    ("empty container argument (element type unknown)", r"^argument \d+ is an empty"),
+    ("reads a module-level container or library object", r"reads global"),
+    ("rebinds a global", r"rebinds a global"),
+    ("mutates a list/dict it was given", r"changes a container it was given"),
+    ("try/except next to library calls", r"\btry\b"),
+    ("class methods (hybrid mode compiles top-level functions only)", r"^a class method"),
+    ("loops at module level (only loops inside functions are outlined)", r"^a module-level loop"),
+    ("falls back at run time", r"^falls back at run time"),
+    ("ints past 64 bits", r"restarted in CPython: an int outgrew"),
 ]
+COLLECTIONS = {"Counter", "defaultdict", "deque", "OrderedDict"}
 
 
-def category(msg):
+def category(msg, classes=()):
+    m = re.match(r"argument \d+ is (?:a|an) (\w+)", msg)
+    if m and m.group(1) in COLLECTIONS:
+        return "argument is a Counter / defaultdict / deque"
+    if m and m.group(1) in classes:
+        return "argument is an instance of the program's own class"
+    if m and m.group(1) in ("function", "builtin_function_or_method", "method"):
+        return "functions passed as values"
+    if re.match(r"argument \d+ is .*holding None", msg):
+        return "`None` values / Optional"
     for cat, pat in CATEGORIES:
         if re.search(pat, msg, re.I):
             return cat
-    return "other: " + msg[:60]
+    return "other: " + re.sub(r"\s+", " ", msg)[:70]
 
 
 def strip_where(msg):
-    return re.sub(r"^(line \d+: |\S+\.py:\d+: )", "", msg or "")
+    return re.sub(r"^(?:\S+\.py:\d+: |line \d+: )", "", msg or "")
+
+
+def program_info(name):
+    """Static facts about a corpus program: CPython-only imports, class names, non-ASCII fixtures."""
+    meta = json.load(open(os.path.join(CORPUS, name, "meta.json")))
+    mods, classes = set(), set()
+    for rel in meta["programs"]:
+        tree = ast.parse(open(os.path.join(CORPUS, name, rel), encoding="utf-8").read())
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                mods |= {a.name.split(".")[0] for a in n.names}
+            elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+                mods.add(n.module.split(".")[0])
+            elif isinstance(n, ast.ClassDef):
+                classes.add(n.name)
+    non_ascii = False
+    fx = os.path.join(CORPUS, name, "fixtures")
+    for root, _, files in os.walk(fx):
+        for f in files:
+            p = os.path.join(root, f)
+            data = gzip.open(p).read() if f.endswith(".gz") else open(p, "rb").read()
+            if any(b > 127 for b in data[:4_000_000]):
+                try:
+                    data.decode("utf-8")
+                    non_ascii = True
+                except UnicodeDecodeError:  # binary files (photos) are not text
+                    pass
+    return {"libraries": sorted(mods - NATIVE_MODULES), "classes": classes, "non_ascii": non_ascii, "meta": meta}
+
+
+def function_rows(r, info):
+    """One row per loop-bearing function: native or not, and why not."""
+    if r["mode"] != "native" and r["mode"] != "hybrid":  # compiled whole, but the run finished in CPython
+        return [{"native": False, "why": "the run restarted in CPython: " + ", ".join(r["rerun_why"])}]
+    if r["mode"] != "hybrid":
+        top = {e["function"] for rep in r["reports"] for e in rep.get("functions", []) if e["loop_line"] is None}
+        n = len(top) + sum(1 for k, _, _ in r["static"] if k in ("method", "nested")) + \
+            any(k == "module" for k, _, _ in r["static"])
+        tops = sum(1 for rel in info["meta"]["programs"] for s in ast.parse(open(os.path.join(CORPUS, r["task"], rel),
+                   encoding="utf-8").read()).body if isinstance(s, ast.FunctionDef) and has_loop(s))
+        return [{"native": True, "why": ""}] * max(n, tops + n, 1)
+    best = {}
+    for rep in r["reports"]:
+        for e in rep.get("functions", []):
+            if e["loop_line"] is not None:
+                continue
+            how = e["how"]
+            old = best.get(e["function"])
+            if old is None or (how == "native" and old != "native") or \
+                    (how.startswith("native, but") and not old.startswith("native")):
+                best[e["function"]] = how
+    out = []
+    for fn, how in best.items():
+        if how == "native":
+            out.append({"native": True, "why": ""})
+        elif how.startswith("native, but"):
+            why = re.search(r"\((.*)\)$", how)
+            out.append({"native": False, "why": "falls back at run time" + (f" ({why.group(1)})" if why else "")})
+        else:
+            out.append({"native": False, "why": strip_where(how.removeprefix("python: "))})
+    for kind, _, _ in r["static"]:
+        if kind == "method":
+            out.append({"native": False, "why": "a class method: hybrid mode compiles top-level functions only"})
+        elif kind == "nested":
+            out.append({"native": False, "why": "nested functions are not compiled in hybrid mode"})
+    if any(k == "module" for k, _, _ in r["static"]):  # the module body counts as one function
+        out.append({"native": False, "why": "a module-level loop: only loops inside functions are outlined"})
+    return out
+
+
+def loop_rows(r):
+    """Loops outlined out of functions that stayed in CPython: (native?, why)."""
+    best = {}
+    for rep in r["reports"]:
+        for e in rep.get("functions", []):
+            if e["loop_line"] is None:
+                continue
+            k = (e["function"], e["loop_line"])
+            if k not in best or e["how"] == "native":
+                best[k] = e["how"]
+    return list(best.values())
+
+
+def has_loop(fn):
+    return any(isinstance(n, (ast.For, ast.While, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp))
+               for n in ast.walk(fn))
+
+
+def geomean(xs):
+    return math.exp(sum(math.log(x) for x in xs) / len(xs)) if xs else float("nan")
+
+
+def speed_line(label, rows):
+    sp = [r["python_s"] / r["flint_s"] for r in rows]
+    if not sp:
+        return f"| {label} | 0 | | |"
+    return f"| {label} | {len(sp)} | {statistics.median(sp):.2f}x | {geomean(sp):.2f}x |"
+
+
+def scrub_report(text):
+    return re.sub(r"\(/\S*?(flx_\w+\.cpp)\)", r"(\1)", re.sub(r"/(?:private/)?(?:var|tmp)/\S+/", "", text))
 
 
 def cmd_table(a):
     board = json.load(open(BOARD))
     rows = board["programs"]
+    infos = {r["task"]: program_info(r["task"]) for r in rows}
+    skipped = []
+    for n in sorted(os.listdir(CORPUS)):
+        meta = json.load(open(os.path.join(CORPUS, n, "meta.json")))
+        if not meta["programs"]:
+            skipped.append(f"{n} (wrote {', '.join(meta['other_tools']) or 'no program'}, not Python)")
+        elif meta.get("skip"):
+            skipped.append(f"{n} ({meta['skip']})")
     n = len(rows)
     native = [r for r in rows if r["mode"] == "native"]
     rerun = [r for r in rows if r["mode"].startswith("native, reran")]
-    same_n = sum(r["identical"] for r in rows)
-    speed = [r["python_s"] / r["flint_s"] for r in rows if r["flint_s"] > 0 and r["identical"]]
-    timed = [r for r in rows if r["identical"] and r["python_s"] >= 0.5 and r["flint_s"] > 0]
-    speed_t = [r["python_s"] / r["flint_s"] for r in timed]
-    funcs = function_rows(rows)
-    fn_native = sum(1 for f in funcs if f["native"])
-    print(f"programs: {n}  (Python {board['python']}, Flint {board['flint_commit']}, {board['date']})")
-    print(f"whole program native: {len(native)}/{n} = {100 * len(native) / n:.0f}%")
-    print(f"compiled whole but reran in CPython: {len(rerun)}/{n}")
-    print(f"hybrid: {n - len(native) - len(rerun)}/{n}")
-    print(f"loop-bearing functions native: {fn_native}/{len(funcs)} = {100 * fn_native / max(1, len(funcs)):.0f}%")
-    print(f"output identical to python3: {same_n}/{n} = {100 * same_n / n:.0f}%")
-    if speed:
-        print(f"speedup, all programs: median {statistics.median(speed):.2f}x, geomean {geomean(speed):.2f}x")
-    if speed_t:
-        print(f"speedup, programs where python3 takes >= 0.5s ({len(timed)}): median {statistics.median(speed_t):.2f}x, "
-              f"geomean {geomean(speed_t):.2f}x")
-    print()
-    print("| fallback reason | programs | functions | example |")
-    print("|---|---:|---:|---|")
-    progs, fns, ex = defaultdict(set), Counter(), {}
-    for f in funcs:
-        if f["native"]:
-            continue
-        c = category(f["why"])
-        progs[c].add(f["task"])
-        fns[c] += 1
-        ex.setdefault(c, f"{f['task']}: {f['why'][:90]}")
-    for r in rows:
-        if r["mode"] != "native" and r.get("hybrid_why"):
-            c = category(strip_where(r["hybrid_why"].split(": ", 1)[-1]))
-            progs[c].add(r["task"])
-            ex.setdefault(c, f"{r['task']}: {strip_where(r['hybrid_why'].split(': ', 1)[-1])[:90]}")
-    for c in sorted(progs, key=lambda c: (-len(progs[c]), -fns[c], c)):
-        print(f"| {c} | {len(progs[c])} | {fns[c]} | {ex[c].replace('|', '/')} |")
-    print()
-    print("| program | mode | why not whole-program native | loop functions native | identical | python3 | flint | speedup |")
-    print("|---|---|---|---:|---|---:|---:|---:|")
-    by = defaultdict(list)
-    for f in funcs:
-        by[f["task"]].append(f)
-    for r in rows:
-        fs = by[r["task"]]
-        why = "" if r["mode"] == "native" else ", ".join(r["rerun_why"]) if r["rerun_why"] and not r.get("hybrid_why") \
-            else strip_where((r.get("hybrid_why") or "").split(": ", 1)[-1])
-        sp = f"{r['python_s'] / r['flint_s']:.2f}x" if r["flint_s"] else ""
-        print(f"| {r['task']} | {r['mode']} | {why[:80].replace('|', '/')} | {sum(f['native'] for f in fs)}/{len(fs)} | "
-              f"{'yes' if r['identical'] else 'NO'} | {r['python_s']:.2f}s | {r['flint_s']:.2f}s | {sp} |")
-
-
-def geomean(xs):
-    return math.exp(sum(math.log(x) for x in xs) / len(xs))
-
-
-def function_rows(rows):
-    """One row per loop-bearing piece of code: native or not, and why not."""
+    hybrid = [r for r in rows if r["mode"] == "hybrid"]
+    ok = [r for r in rows if r["identical"] and r.get("identical_scaled", True)]
+    funcs = {r["task"]: function_rows(r, infos[r["task"]]) for r in rows}
+    allf = [f for fs in funcs.values() for f in fs]
+    fn_native = sum(f["native"] for f in allf)
+    loops = [h for r in hybrid for h in loop_rows(r)]
+    timed = [r for r in ok if r["flint_s"] > 0 and not infos[r["task"]]["meta"].get("timing")]
+    na = [r for r in rows if infos[r["task"]]["non_ascii"]]
+    pct = lambda k, m: f"{k}/{m} ({100 * k / m:.0f}%)" if m else "0/0"  # noqa: E731
     out = []
+    w = out.append
+    w(f"Measured {board['date']}: Flint `{board['flint_commit']}`, {board['python']}, {n} programs"
+      + (f" (not measured: {'; '.join(skipped)})" if skipped else "") + ".")
+    w("")
+    w("| | |")
+    w("|---|---|")
+    w(f"| whole program runs natively | **{pct(len(native), n)}** |")
+    w(f"| compiles whole, but the run restarts in CPython | {pct(len(rerun), n)} |")
+    w(f"| hybrid (CPython plus native functions and loops) | {pct(len(hybrid), n)} |")
+    w(f"| loop-bearing functions that run natively (a module body with loops counts as one) | "
+      f"**{pct(fn_native, len(allf))}** |")
+    w(f"| loops outlined from hybrid functions that run natively | {pct(sum(h == 'native' for h in loops), len(loops))} |")
+    w(f"| output identical to python3 | **{pct(len(ok), n)}** |")
+    sp = [r["python_s"] / r["flint_s"] for r in timed]
+    w(f"| speedup over python3, median / geomean | **{statistics.median(sp):.2f}x / {geomean(sp):.2f}x** |")
+    w(f"| programs with non-ASCII text in their input | {len(na)}: {sum(r['mode'] == 'native' for r in na)} native, "
+      f"{sum(r['mode'] != 'hybrid' and any('non-ASCII' in x for x in r['rerun_why'] + r.get('rerun_why_scaled', [])) for r in na)} "
+      f"restarted in CPython for it, {sum(r['mode'] == 'hybrid' for r in na)} hybrid |")
+    w("")
+    w("Speedup is python3 time / `flint run` time with the compiled code already cached, over the recorded commands, "
+      f"on fixtures {max([r.get('scale', 1) for r in rows])}x the size the agent saw where the task's fixtures scale "
+      "(the rest run as the agent ran them). Programs whose output differs are left out.")
+    w("")
+    w("| programs | count | median | geomean |")
+    w("|---|---:|---:|---:|")
+    w(speed_line("all", timed))
+    w(speed_line("compiles whole", [r for r in timed if r["mode"] != "hybrid"]))
+    w(speed_line("hybrid", [r for r in timed if r["mode"] == "hybrid"]))
+    w(speed_line("python3 takes 0.5 s or more", [r for r in timed if r["python_s"] >= 0.5]))
+    w(speed_line("python3 takes under 0.5 s (startup-bound)", [r for r in timed if r["python_s"] < 0.5]))
+    w("")
+    # Why programs are not native: libraries (static) plus the compiler's first error.
+    w("### What keeps programs from compiling whole")
+    w("")
+    w("A program can have several blockers; the compiler reports only the first one it meets, so the counts "
+      "below the library row are lower bounds.")
+    w("")
+    w("| blocker | programs | examples |")
+    w("|---|---:|---|")
+    blocked = defaultdict(list)
     for r in rows:
-        if r["mode"] == "native":
-            n = sum(1 for _ in r["static"]) + count_top_loops(r)
-            out += [{"task": r["task"], "native": True, "why": ""}] * max(1, n)
+        if r["mode"] != "hybrid":
             continue
-        seen = {}
-        for rep in r["reports"]:
-            for e in rep.get("functions", []):
-                key = (e["function"], e.get("loop_line"))
-                how = e["how"]
-                # a function is native if any signature of it compiled
-                if key not in seen or how.startswith("native"):
-                    seen[key] = how
-        for (fn, line), how in seen.items():
-            if line is not None and seen.get((fn, None), "").startswith("native"):
+        info = infos[r["task"]]
+        if info["libraries"]:
+            blocked["imports a library that runs in CPython"].append(r["task"])
+        why = strip_where(r.get("hybrid_why") or "")
+        c = category(why, info["classes"])
+        if why and why != "uses Python libraries":
+            blocked[c].append(f"{r['task']}")
+    for c in sorted(blocked, key=lambda c: (-len(blocked[c]), c)):
+        w(f"| {c} | {len(blocked[c])} | {', '.join(blocked[c][:8])}{' ...' if len(blocked[c]) > 8 else ''} |")
+    w("")
+    w("### Why functions stay in CPython in hybrid programs")
+    w("")
+    w("Each loop-bearing function of a hybrid program, by the reason it did not run natively (outlined loops are "
+      "not counted here).")
+    w("")
+    w("| reason | programs | functions | example |")
+    w("|---|---:|---:|---|")
+    progs, fns, ex = defaultdict(set), Counter(), {}
+    for r in hybrid:
+        for f in funcs[r["task"]]:
+            if f["native"]:
                 continue
-            out.append({"task": r["task"], "native": how.startswith("native"),
-                        "why": "" if how.startswith("native") else strip_where(how.removeprefix("python: "))})
-        for kind, name, line in r["static"]:
-            why = {"method": "a class method: hybrid mode compiles top-level functions only",
-                   "nested": "a nested function: hybrid mode compiles top-level functions only",
-                   "async": "an async function", "module": "a module-level loop: only loops inside functions are outlined"}[kind]
-            out.append({"task": r["task"], "native": False, "why": why})
-    return out
-
-
-def count_top_loops(r):
-    return len({e["function"] for rep in r["reports"] for e in rep.get("functions", []) if e.get("loop_line") is None})
+            c = category(f["why"], infos[r["task"]]["classes"])
+            progs[c].add(r["task"])
+            fns[c] += 1
+            ex.setdefault(c, f"{r['task']}: {scrub_report(f['why'])[:80]}")
+    for c in sorted(progs, key=lambda c: (-len(progs[c]), -fns[c], c)):
+        w(f"| {c} | {len(progs[c])} | {fns[c]} | {ex[c].replace('|', '/')} |")
+    w("")
+    w("### Libraries the programs import")
+    w("")
+    lib = Counter(m for i in infos.values() for m in i["libraries"])
+    w(", ".join(f"`{m}` {k}" for m, k in sorted(lib.items(), key=lambda x: (-x[1], x[0]))) + ".")
+    w("")
+    w("### Every program")
+    w("")
+    w("| program | mode | first blocker | functions native | identical | python3 | flint | speedup |")
+    w("|---|---|---|---:|---|---:|---:|---:|")
+    for r in rows:
+        fs = funcs[r["task"]]
+        if r["mode"] == "native":
+            why = ""
+        elif r["mode"] != "hybrid":
+            why = "restarts: " + ", ".join(r["rerun_why"])
+        else:
+            why = scrub_report(strip_where(r.get("hybrid_why") or ""))
+            if why == "uses Python libraries":
+                why = "imports " + ", ".join(infos[r["task"]]["libraries"])
+        same_ = r["identical"] and r.get("identical_scaled", True)
+        timing = infos[r["task"]]["meta"].get("timing")
+        sp = "" if timing or not same_ or not r["flint_s"] else f"{r['python_s'] / r['flint_s']:.2f}x"
+        scale = f" (x{r['scale']})" if r.get("scale") else ""
+        w(f"| {r['task']} | {r['mode']} | {why[:70].replace('|', '/')} | {sum(f['native'] for f in fs)}/{len(fs)} | "
+          f"{'yes' if same_ else '**NO**'} | {r['python_s']:.2f}s{scale} | {r['flint_s']:.2f}s | {sp} |")
+    text = "\n".join(out) + "\n"
+    if getattr(a, "write", False):
+        path = os.path.join(HERE, "SCOREBOARD.md")
+        doc = open(path).read()
+        start, end = "<!-- scoreboard:start -->\n", "<!-- scoreboard:end -->"
+        i, j = doc.index(start) + len(start), doc.index(end)
+        with open(path, "w") as f:
+            f.write(doc[:i] + text + doc[j:])
+        print(f"updated {path}")
+    else:
+        sys.stdout.write(text)
 
 
 if __name__ == "__main__":
@@ -514,6 +727,9 @@ if __name__ == "__main__":
                    help="the flintlang source tree to measure (another checkout's packages/flint/src works)")
     m.add_argument("--cache", default="", help="FLINT_CACHE for the runs (default: a scratch cache)")
     m.add_argument("--timeout", type=int, default=300)
-    sub.add_parser("table")
+    m.add_argument("--scale", type=int, default=10, help="time programs on fixtures this many times bigger")
+    m.add_argument("--write", dest="write_board", action="store_true", help="also rewrite the tables in SCOREBOARD.md")
+    t = sub.add_parser("table")
+    t.add_argument("--write", action="store_true", help="rewrite the tables in SCOREBOARD.md")
     a = ap.parse_args()
     {"generate": cmd_generate, "measure": cmd_measure, "table": cmd_table}[a.cmd](a)
