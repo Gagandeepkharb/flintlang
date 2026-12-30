@@ -1927,6 +1927,12 @@ class Compiler:
         if k == "str":
             for i in range(len(args)):
                 A(i)
+            # positions and widths, where Python takes only an int: (first, end) of those arguments
+            ints = {"find": (1, 3), "rfind": (1, 3), "index": (1, 3), "rindex": (1, 3), "count": (1, 3),
+                    "startswith": (1, 3), "endswith": (1, 3), "ljust": (0, 1), "rjust": (0, 1), "center": (0, 1),
+                    "zfill": (0, 1), "expandtabs": (0, 1)}.get(m, (0, 0))
+            for i in range(ints[0], min(ints[1], len(args))):
+                self.want_int(A(i), n)
             if m in ("split", "splitlines", "rsplit"):
                 return mk("list", mk("str"))
             if m == "encode":
