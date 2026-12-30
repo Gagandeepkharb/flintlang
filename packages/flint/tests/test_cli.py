@@ -394,3 +394,34 @@ def test_json_report_records_a_rerun_in_python(tmp_path):
     assert got.stdout == f"{3 * 2 ** 70}\n"
     (entry,) = [json.loads(line) for line in out.read_text().splitlines()]
     assert "64 bits" in entry["rerun_why"] and entry["hybrid_why"] is None
+
+
+def _latin1_locale():
+    import locale
+    for name in ("en_US.ISO8859-1", "en_US.iso88591", "de_DE.ISO8859-1"):
+        try:
+            locale.setlocale(locale.LC_CTYPE, name)
+            return name
+        except locale.Error:
+            pass
+        finally:
+            locale.setlocale(locale.LC_CTYPE, "")
+    return None
+
+
+@pytest.mark.parametrize("env", [{"PYTHONIOENCODING": "latin-1"}, {"LC_ALL": "latin-1 locale"}])
+def test_non_utf8_io_runs_as_python(tmp_path, env):
+    # Python writes (and here fails to write) non-ASCII text in the locale's or PYTHONIOENCODING's
+    # encoding, and reads the source as UTF-8 whatever the locale: flint run does the same.
+    if "LC_ALL" in env:
+        env = {"LC_ALL": _latin1_locale()}
+        if env["LC_ALL"] is None:
+            pytest.skip("no Latin-1 locale here")
+    src = "s = 'caf\u00e9 \u00fc'\nprint(len(s), s)\nprint(s.upper(), '\u65e5')\n"
+    p = tmp_path / "prog.py"
+    p.write_text(src, encoding="utf-8")
+    e = {**os.environ, **env}
+    want = subprocess.run([sys.executable, str(p)], capture_output=True, timeout=120, env=e)
+    got = subprocess.run([sys.executable, "-m", "flintlang", "run", str(p)], capture_output=True, timeout=120, env=e)
+    assert (got.returncode, got.stdout) == (want.returncode, want.stdout)
+    assert got.stderr.splitlines()[-1:] == want.stderr.splitlines()[-1:]

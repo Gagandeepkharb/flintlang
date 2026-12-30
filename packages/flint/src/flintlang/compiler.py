@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import time
+import tokenize
 
 from flintlang import unidata
 
@@ -4031,11 +4032,13 @@ def target_names(t):
 
 def to_cpp(path):
     try:
-        with open(path) as f:
+        with tokenize.open(path) as f:  # as Python reads source: UTF-8, or the coding line's encoding
             src = f.read()
     except OSError as e:
         detail = f"[Errno {e.errno}] {e.strerror}" if e.errno is not None else str(e)
         raise SourceError(f"flint: can't open file '{path}': {detail}") from e
+    except (SyntaxError, UnicodeDecodeError) as e:  # a bad coding line, or bytes that are not its encoding
+        raise FlintError(type("N", (), {"lineno": getattr(e, "lineno", 0) or 0, "col_offset": 0})(), str(e))
     try:
         tree = ast.parse(src, filename=path)
     except SyntaxError as e:

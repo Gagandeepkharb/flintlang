@@ -19,6 +19,7 @@ import io
 import json
 import os
 import sys
+import tokenize
 
 from flintlang import compiler as flintc
 
@@ -500,7 +501,7 @@ def jit(fn):
     if h is None:
         import inspect
         path = inspect.getsourcefile(fn)
-        with open(path) as f:
+        with tokenize.open(path) as f:
             h = _modules[mod.__name__] = Hybrid(path, ast.parse(f.read(), filename=path))
         h.globals = mod.__dict__
     return h.wrap(fn, fn.__name__)
@@ -533,7 +534,7 @@ def main(argv):
     if REPORT and os.environ.get("FLINT_RERUN_WHY"):
         sys.stderr.write(f"flint: the native build stopped before any output ({os.environ['FLINT_RERUN_WHY']}); "
                          "running it in Python instead\n")
-    with open(path) as f:
+    with tokenize.open(path) as f:  # as Python reads source, whatever the locale's encoding
         src = f.read()
     tree = ast.parse(src, filename=path)
     h = Hybrid(path, tree)
