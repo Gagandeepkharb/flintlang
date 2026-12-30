@@ -2,7 +2,8 @@
 
 Each program is a list of top-level statements over typed variables (ints, floats, numbers that are
 sometimes one and sometimes the other, bools, strs, lists, dicts, sets, tuples, instances of a small
-plain class and of a dataclass), using arithmetic, string methods and formatting, slicing,
+plain class and of a dataclass), using arithmetic, string methods and formatting on ASCII and non-ASCII
+text (accents, CJK, emoji, combining marks, Unicode spaces), slicing,
 comprehensions, sorting, attribute updates through aliases, try/except around operations that may
 raise, and the builtins Flint compiles. Both
 runs must give the same stdout, the same exit code and the same last line on stderr. A program that
@@ -26,15 +27,21 @@ FOUND = os.path.join(HERE, "found")
 
 WORDS = ["a", "b", "ab", "abc", "hello", "World", "x1", "  pad ", "a,b,c", "Mixed Case", "", "42", "-7", "3.5",
          "tab\there", "dot.dot", "zz", "Aa", "bB", "e e e"]
+# Non-ASCII text: accents, CJK, emoji (astral, with a modifier), a combining mark, Greek capital sigmas,
+# full case mappings (ß, İ, ﬁ, ŉ), title case (ǅ), Unicode whitespace and line breaks, digits and numerals.
+UWORDS = ["café", "naïve", "日本語", "😀", "👍🏽 ok", "e\u0301", "ΟΔΥΣΣΕΥΣ", "ΑΣ ΣΑ", "straße", "İz", "ǅa", "ﬁx",
+          "ŉ", "\u3000x\xa0", "ñandú,ü", "Zoë Ä", "a\u2028b", "z\u200bw", "½²", "٣4", "Ωmega", "über alles", "x\x85y"]
+WORDS += UWORDS
 FLOAT_STRS = ['"1.5"', '"-2"', '"1e3"', '" 4.25 "']
-FILLS = ['', ', "*"', ', "."']
+FILLS = ['', ', "*"', ', "."', ', "ü"', ', "日"']
 JOINERS = ['", "', '""', '"-"']
 PCT_INT = ['"%d"', '"%5d"', '"%-4d|"', '"%03d"', '"%x"']
 PCT_FLOAT = ['"%.2f"', '"%8.3f"', '"%e"', '"%g"', '"%s"', '"%r"', '"%d"']
 PCT_STR = ['"%s"', '"%5s|"', '"%-6s|"', '"%r"', '"%.2s"']
 PCT_TWO = ['"%s and %s"', '"%d/%s"']
 FORMATS = ['"{} {}"', '"{0}-{1}-{0}"', '"{:>5}|{:<4}"']
-SPLITS = ['', '","', '" "', '"a"']
+SPLITS = ['', '","', '" "', '"a"', '"é"', '"日"']
+STRIPS = ['"é"', '"ab"', '"日😀"', '" ü"']
 PARTS = ['","', '" "', '"b"']
 FLOATS = ["0.1", "0.5", "2.5", "-1.25", "3.0", "1e10", "1e-05", "123.456", "-0.0", "0.0", "7.75", "2.675", "1.5"]
 
@@ -104,6 +111,11 @@ class Gen:
                 lambda: f"round({self.e('float', d + 1)} % 1000)",
                 lambda: f"{self.e('str', d + 1)}.count({self.e('str', 3)!s})",
                 lambda: f"{self.e('str', d + 1)}.find({self.e('str', 3)})",
+                lambda: f"{self.e('str', d + 1)}.{self.pick(['find', 'rfind', 'count'])}({self.e('str', 3)}, {a()})",
+                lambda: f"{self.e('str', d + 1)}.{self.pick(['find', 'rfind', 'count'])}({self.e('str', 3)}, {a()}, {a()})",
+                lambda: f"ord(({self.e('str', d + 1)} + 'é')[{a()} % 3])",
+                lambda: f"len({self.e('str', d + 1)}.encode())",
+                lambda: f"len({self.e('str', d + 1)}.splitlines())",
                 lambda: f"((({a()}) & 255) << {self.r.randint(0, 5)})",
                 lambda: f"(({a()} ^ {a()}) | {self.r.randint(0, 9)})",
                 lambda: f"(({a()} % 9) ** {self.r.randint(0, 4)})",
@@ -190,7 +202,8 @@ class Gen:
                 lambda: f"({self.e('str', 3)} in {self.e('str', d + 1)})",
                 lambda: f"({self.e('int', d + 1)} in {self.e('set_int', d + 1)})",
                 lambda: f"({self.e('str', 3)} in {self.e('dict_si', d + 1)})",
-                lambda: f"{self.e('str', d + 1)}.{self.pick(['isdigit', 'isalpha', 'isupper', 'islower', 'isspace', 'isalnum', 'istitle'])}()",
+                lambda: f"{self.e('str', d + 1)}.{self.pick(['isdigit', 'isalpha', 'isupper', 'islower', 'isspace', 'isalnum', 'istitle', 'isdecimal', 'isnumeric', 'isprintable', 'isidentifier', 'isascii'])}()",
+                lambda: f"{self.e('str', d + 1)}.{self.pick(['startswith', 'endswith'])}({self.e('str', 3)}, {self.e('int', d + 1)})",
                 lambda: f"{self.e('str', d + 1)}.{self.pick(['startswith', 'endswith'])}({self.e('str', 3)})",
                 lambda: f"{self.pick(['any', 'all'])}({self.e('list_int', d + 1)})",
                 lambda: f"bool({self.e(self.pick(['int', 'str', 'float', 'list_int']), d + 1)})",
@@ -226,6 +239,12 @@ class Gen:
                 lambda: f"{s()}[{sl()}:{sl()}]",
                 lambda: f"{s()}[{sl()}:{sl()}:{self.pick(['1', '2', '-1', '-2', '3'])}]",
                 lambda: f"{s()}.{self.pick(['upper', 'lower', 'strip', 'lstrip', 'rstrip', 'title', 'capitalize', 'swapcase', 'casefold'])}()",
+                lambda: f"{s()}.{self.pick(['strip', 'lstrip', 'rstrip'])}({self.pick(STRIPS)})",
+                lambda: f"({s()} + 'x')[{i()} % 5 - 2]",
+                lambda: f"{s()}.encode().decode()",
+                lambda: f"chr({self.pick(['0xC0', '0x391', '0x4E00', '0x1F600', '0x300'])} + {i()} % 40)",
+                lambda: f"{s()}.expandtabs({self.r.randint(0, 6)})",
+                lambda: f"''.join(c for c in {s()} if {self.pick(['c.isalpha()', 'not c.isspace()', 'ord(c) > 127', 'c.isupper()'])})",
                 lambda: f"{s()}.replace({self.e('str', 3)}, {self.e('str', 3)})",
                 lambda: f"{s()}.{self.pick(['center', 'ljust', 'rjust'])}({self.r.randint(0, 12)}{self.pick(FILLS)})",
                 lambda: f"{s()}.zfill({self.r.randint(0, 8)})",
@@ -235,7 +254,7 @@ class Gen:
                 lambda: f"f\"{{{i()}:{self.pick(spec_i)}}}\"",
                 lambda: f"f\"{{{self.e('float', d + 1)}:{self.pick(spec_f)}}}\"",
                 lambda: f"f\"{{{self.e('num', d + 1)}:{self.pick(spec_f[:6])}}}|{{{self.e('num', d + 1)}}}\"",
-                lambda: f"f\"<{{{s()}:{self.pick(['', '>8', '<6', '^9', '.2', '*^7'])}}}>\"",
+                lambda: f"f\"<{{{s()}:{self.pick(['', '>8', '<6', '^9', '.2', '*^7', 'é^7', '日>5', '.1'])}}}>\"",
                 lambda: f"f\"{{{self.e(self.pick(['str', 'float', 'list_int']), d + 1)}!r}}\"",
                 lambda: f"({self.pick(PCT_INT)} % {i()})",
                 lambda: f"({self.pick(PCT_FLOAT)} % {self.e('float', d + 1)})",
@@ -330,6 +349,8 @@ class Gen:
                     lambda: f"[w.upper() for w in {xs()}]",
                     lambda: f"sorted({xs()}, key=len)",
                     lambda: f"list({self.e('str', d + 1)})",
+                    lambda: f"{self.e('str', d + 1)}.{self.pick(['splitlines', 'split', 'rsplit'])}()",
+                    lambda: f"sorted(set({self.e('str', d + 1)}))",
                     lambda: f"sorted({self.e('dict_si', d + 1)})",
                     lambda: f"[str(x) for x in {self.e('list_num', d + 1)}]",
                 ]
@@ -464,6 +485,7 @@ class Gen:
             body = self.block(ind + 1)
             loop = self.pick([f"for qi{ind} in range({self.r.randint(0, 5)}):",
                               f"for qw{ind} in {self.e('list_str')}:",
+                              f"for qw{ind} in {self.e('str')}:",
                               f"for qx{ind} in {self.e('list_num')}:",
                               f"for qj{ind}, qy{ind} in enumerate({self.e('list_int')}):"])
             return [loop] + ["    " + ln for b in body for ln in b.split("\n")]
@@ -511,7 +533,7 @@ class Gen:
              "print(math.sqrt({f}))", "print({s}.index({s}))", "print({l}.index({i}))", "print(float({s}))",
              "if {b}:\n    raise ValueError({s})", "raise KeyError({s})", "raise IndexError",
              "raise TypeError({i})", "assert {b}, {s}", "print({ds}.pop({s}))", "print(chr({i}))",
-             "a_, b_ = {l}"]
+             "a_, b_ = {l}", "print({s}.rindex({s}))", "print(ord({s}))", "print({s}[{i}])"]
     CATCH = ["ValueError", "KeyError", "IndexError", "ZeroDivisionError", "(ValueError, KeyError)", "LookupError",
              "ArithmeticError", "Exception", "TypeError", "StopIteration", "AssertionError", "(IndexError, ValueError)"]
 
@@ -621,6 +643,8 @@ def check(src, workdir):
     for ln in err.splitlines():
         if "stays hybrid" in ln:
             hybrid = ln.split("stays hybrid", 1)[1].strip(" ()")
+        elif "native build stopped before any output (" in ln:  # it compiled, but reran in CPython
+            hybrid = "rerun: " + ln.split("output (", 1)[1].split("); running", 1)[0]
     return want, got, hybrid
 
 
