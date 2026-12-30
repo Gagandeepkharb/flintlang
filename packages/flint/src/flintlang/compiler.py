@@ -90,6 +90,10 @@ def version_hash():
     return _version
 
 
+class SourceError(Exception):
+    """The input source file could not be opened or read."""
+
+
 class BackendError(Exception):
     """clang rejected generated C++: a Flint bug. `flint run` then runs the program in CPython instead."""
 
@@ -3980,8 +3984,12 @@ def target_names(t):
 # ---------- driver
 
 def to_cpp(path):
-    with open(path) as f:
-        src = f.read()
+    try:
+        with open(path) as f:
+            src = f.read()
+    except OSError as e:
+        detail = f"[Errno {e.errno}] {e.strerror}" if e.errno is not None else str(e)
+        raise SourceError(f"flint: can't open file '{path}': {detail}") from e
     try:
         tree = ast.parse(src, filename=path)
     except SyntaxError as e:
@@ -4252,6 +4260,9 @@ def main(argv):
         if cmd == "run":
             os.execv(exe, [exe] + argv[2:])
         return 0
+    except SourceError as e:
+        sys.stderr.write(f"{e}\n")
+        return 2
     except FlintError as e:
         sys.stderr.write(f"{path}:{e.line}:{e.col}: error: {e.msg}\n")
         if e.fix:

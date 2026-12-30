@@ -260,6 +260,19 @@ def test_backend_failure_runs_in_python(tmp_path):
     assert b.returncode == 2 and "rejected" in b.stderr
 
 
+@pytest.mark.parametrize("args", [["build"], ["emit"], ["build", "--web"]])
+def test_missing_file_reports_clean_error(tmp_path, args):
+    missing = str(tmp_path / "missing.py")
+    cmd, extra = args[0], args[1:]
+    got = subprocess.run([sys.executable, "-m", "flintlang", cmd, missing] + extra,
+                         capture_output=True, text=True)
+    assert got.returncode == 2
+    assert got.stdout == ""
+    assert "Traceback" not in got.stderr
+    assert f"flint: can't open file '{missing}':" in got.stderr
+    assert "No such file or directory" in got.stderr
+
+
 def test_unrunnable_paths_fail_like_python(tmp_path):
     # A missing file, a directory, a binary file, an unreadable file: python3's own message and exit code.
     (tmp_path / "adir").mkdir()
