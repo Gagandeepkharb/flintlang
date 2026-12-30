@@ -1,0 +1,3434 @@
+{
+ "python": "Python 3.13.18",
+ "flint_commit": "37fcc93",
+ "date": "2026-12-30",
+ "programs": [
+  {
+   "task": "anagrams",
+   "programs": [
+    "anagrams.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.5733,
+   "flint_s": 0.2667,
+   "flint_cold_s": 0.0402,
+   "runs": 1,
+   "reports": [],
+   "mode": "native",
+   "rerun_why": [],
+   "hybrid_why": null,
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0392,
+   "flint_s_x1": 0.0381,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "backtest",
+   "programs": [
+    "backtest.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0297,
+   "flint_s": 0.0406,
+   "flint_cold_s": 0.0375,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "backtest.py:19: name float is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 31,
+       "sig": [
+        "?",
+        "int",
+        "int",
+        "bool",
+        "float",
+        "float",
+        "int",
+        "list[float]",
+        "int",
+        "int"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 19: name float is not defined"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "backtest.py:19: name float is not defined",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0221,
+   "flint_s_x1": 0.0343,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "bank",
+   "programs": [
+    "bank_sim.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1068,
+   "flint_s": 0.1181,
+   "flint_cold_s": 0.1148,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "bank_sim.py:21: a Python value meets a Flint float",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "bank_sim.py:21: a Python value meets a Flint float",
+   "static": [
+    [
+     "module",
+     "module level",
+     20
+    ],
+    [
+     "module",
+     "module level",
+     37
+    ]
+   ]
+  },
+  {
+   "task": "blackjack",
+   "programs": [
+    "blackjack_sim.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    1
+   ],
+   "deterministic": true,
+   "identical": false,
+   "diff": "run 0: stdout lengths differ (3 vs 0 lines)",
+   "python_s": 1.2473,
+   "flint_s": 0.0306,
+   "flint_cold_s": 0.0318,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "blackjack_sim.py:19: nested functions are not in Flint v0",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 25,
+       "sig": [
+        "int",
+        "int",
+        "int",
+        "float",
+        "int",
+        "int"
+       ],
+       "how": "python: line 28: unsupported call"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [
+        "int",
+        "int"
+       ],
+       "how": "python: line 20: nested functions are not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "blackjack_sim.py:19: nested functions are not in Flint v0",
+   "static": []
+  },
+  {
+   "task": "calc",
+   "programs": [
+    "calc.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 17.5737,
+   "flint_s": 18.4267,
+   "flint_cold_s": 0.8595,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "calc.py:11: this runs before class Parser is defined",
+     "functions": [
+      {
+       "function": "tokenize",
+       "loop_line": 17,
+       "sig": [
+        "int",
+        "str",
+        "?"
+       ],
+       "how": "python: argument 3 is an empty list"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 91: try in a program that calls Python libraries is not in Flint v0"
+      },
+      {
+       "function": "tokenize",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 18: reads global TOKEN (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "calc.py:11: this runs before class Parser is defined",
+   "static": [
+    [
+     "method",
+     "Parser.expr",
+     50
+    ],
+    [
+     "method",
+     "Parser.term",
+     56
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.8152,
+   "flint_s_x1": 0.8484,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "cipher",
+   "programs": [
+    "crack.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.2862,
+   "flint_s": 0.1601,
+   "flint_cold_s": 0.0555,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "crack.py:43: open(encoding=...) is not in Flint v0",
+     "functions": [
+      {
+       "function": "find_key",
+       "loop_line": 28,
+       "sig": [
+        "int",
+        "float",
+        "?",
+        "int"
+       ],
+       "how": "python: argument 3 is a Counter"
+      },
+      {
+       "function": "find_key",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 32: reads global ENGLISH (a list, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "shift",
+       "loop_line": null,
+       "sig": [
+        "str",
+        "int"
+       ],
+       "how": "native"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "crack.py:43: open(encoding=...) is not in Flint v0",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0458,
+   "flint_s_x1": 0.0429,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "coins",
+   "programs": [
+    "coins.py"
+   ],
+   "python_exit": [
+    0,
+    0
+   ],
+   "flint_exit": [
+    0,
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0228,
+   "flint_s": 0.0392,
+   "flint_cold_s": 0.042,
+   "runs": 2,
+   "reports": [],
+   "mode": "native",
+   "rerun_why": [],
+   "hybrid_why": null,
+   "static": []
+  },
+  {
+   "task": "connect4",
+   "programs": [
+    "connect4.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 1.1029,
+   "flint_s": 4.1372,
+   "flint_cold_s": 4.2749,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "connect4.py:100: *args unpacking is not in Flint v0",
+     "functions": [
+      {
+       "function": "lookahead_bot",
+       "loop_line": 70,
+       "sig": [
+        "list[list[int]]",
+        "list[int]",
+        "int",
+        "int",
+        "?"
+       ],
+       "how": "python: argument 5 is an empty list"
+      },
+      {
+       "function": "main",
+       "loop_line": 111,
+       "sig": [
+        "int",
+        "dict[str, int]"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "main",
+       "loop_line": 113,
+       "sig": [
+        "dict[str, list[int]]"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "main",
+       "loop_line": 98,
+       "sig": [
+        "dict[str, list[int]]",
+        "int",
+        "?",
+        "dict[str, int]"
+       ],
+       "how": "python: argument 3 is a Random"
+      },
+      {
+       "function": "drop",
+       "loop_line": null,
+       "sig": [
+        "list[list[int]]",
+        "int",
+        "int"
+       ],
+       "how": "python: drop() changes a container it was given"
+      },
+      {
+       "function": "legal_moves",
+       "loop_line": null,
+       "sig": [
+        "list[list[int]]"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "lookahead_bot",
+       "loop_line": null,
+       "sig": [
+        "list[list[int]]",
+        "int",
+        "?"
+       ],
+       "how": "python: argument 3 is a Random"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 100: *args unpacking is not in Flint v0"
+      },
+      {
+       "function": "new_board",
+       "loop_line": null,
+       "sig": [],
+       "how": "native"
+      },
+      {
+       "function": "play",
+       "loop_line": null,
+       "sig": [
+        "?",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 1 is a function"
+      },
+      {
+       "function": "undo",
+       "loop_line": null,
+       "sig": [
+        "list[list[int]]",
+        "int"
+       ],
+       "how": "python: undo() changes a container it was given"
+      },
+      {
+       "function": "wins_at",
+       "loop_line": null,
+       "sig": [
+        "list[list[int]]",
+        "int",
+        "int",
+        "int"
+       ],
+       "how": "native"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "connect4.py:100: *args unpacking is not in Flint v0",
+   "static": []
+  },
+  {
+   "task": "contacts",
+   "programs": [
+    "clean_contacts.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0293,
+   "flint_s": 0.0417,
+   "flint_cold_s": 0.0321,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "clean_contacts.py:18: open(newline=...) is not in Flint v0",
+     "functions": [
+      {
+       "function": "norm_name",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "native"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "clean_contacts.py:18: open(newline=...) is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "module level",
+     18
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0195,
+   "flint_s_x1": 0.0302,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "csv",
+   "programs": [
+    "summarize_sales.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1288,
+   "flint_s": 0.1286,
+   "flint_cold_s": 0.0423,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "summarize_sales.py:13: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 17: sorted() of a Python value is not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "summarize_sales.py:13: name __file__ is not defined",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0283,
+   "flint_s_x1": 0.0403,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "customers",
+   "programs": [
+    "country_summary.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3094,
+   "flint_s": 0.3154,
+   "flint_cold_s": 0.0634,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "country_summary.py:11: name __file__ is not defined",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "country_summary.py:11: name __file__ is not defined",
+   "static": [
+    [
+     "module",
+     "module level",
+     18
+    ],
+    [
+     "module",
+     "module level",
+     32
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0468,
+   "flint_s_x1": 0.0551,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "deps",
+   "programs": [
+    "toposort.py"
+   ],
+   "python_exit": [
+    1
+   ],
+   "flint_exit": [
+    1
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0125,
+   "flint_s": 0.0264,
+   "flint_cold_s": 0.0283,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "toposort.py:44: type mismatch: int vs str",
+     "functions": [
+      {
+       "function": "visit",
+       "loop_line": 28,
+       "sig": [
+        "list[str]",
+        "?"
+       ],
+       "how": "python: argument 2 is a list holding a tuple holding a list_iterator"
+      },
+      {
+       "function": "visit",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 25: reads global color (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "toposort.py:44: type mismatch: int vs str",
+   "static": [
+    [
+     "module",
+     "module level",
+     9
+    ],
+    [
+     "module",
+     "module level",
+     44
+    ],
+    [
+     "module",
+     "module level",
+     48
+    ],
+    [
+     "module",
+     "module level",
+     54
+    ]
+   ]
+  },
+  {
+   "task": "dice",
+   "programs": [
+    "best3of6.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0243,
+   "flint_s": 0.0322,
+   "flint_cold_s": 0.0343,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "best3of6.py:7: sorted() of a Python value is not in Flint v0",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "best3of6.py:7: sorted() of a Python value is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "module level",
+     7
+    ],
+    [
+     "module",
+     "module level",
+     11
+    ],
+    [
+     "module",
+     "module level",
+     16
+    ]
+   ]
+  },
+  {
+   "task": "du",
+   "programs": [
+    "diskusage.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0794,
+   "flint_s": 0.1203,
+   "flint_cold_s": 0.2735,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "diskusage.py:54: name __doc__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 65,
+       "sig": [
+        "?",
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      },
+      {
+       "function": "human",
+       "loop_line": null,
+       "sig": [
+        "int"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 56: name int is not defined"
+      },
+      {
+       "function": "scan",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 22: nested functions are not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "diskusage.py:54: name __doc__ is not defined",
+   "static": [
+    [
+     "nested",
+     "scan.walk",
+     22
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.027,
+   "flint_s_x1": 0.0399,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "epidemic",
+   "programs": [
+    "epidemic.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3064,
+   "flint_s": 0.3058,
+   "flint_cold_s": 0.3064,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "epidemic.py:0: uses Python libraries",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "epidemic.py:0: uses Python libraries",
+   "static": [
+    [
+     "module",
+     "module level",
+     12
+    ],
+    [
+     "module",
+     "module level",
+     17
+    ]
+   ]
+  },
+  {
+   "task": "events",
+   "programs": [
+    "analyze_events.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3051,
+   "flint_s": 0.2904,
+   "flint_cold_s": 0.0616,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "analyze_events.py:22: a Python value meets a Flint str",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 40,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a defaultdict"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 21: a Python value meets a Flint str"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "analyze_events.py:22: a Python value meets a Flint str",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0423,
+   "flint_s_x1": 0.0591,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "expenses",
+   "programs": [
+    "expenses.py"
+   ],
+   "python_exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "flint_exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1406,
+   "flint_s": 0.1864,
+   "flint_cold_s": 0.1913,
+   "runs": 6,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "expenses.py:17: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "expenses.py:17: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "expenses.py:17: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "expenses.py:17: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "expenses.py:17: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "cmd_list",
+       "loop_line": 52,
+       "sig": [
+        "list[dict[str, str]]"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "cmd_list",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      }
+     ]
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "expenses.py:17: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "cmd_totals",
+       "loop_line": 58,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a defaultdict"
+      },
+      {
+       "function": "cmd_totals",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "expenses.py:17: name __file__ is not defined",
+   "static": []
+  },
+  {
+   "task": "flights",
+   "programs": [
+    "cheapest_to_lhr.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0448,
+   "flint_s": 0.0565,
+   "flint_cold_s": 0.0311,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "cheapest_to_lhr.py:7: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "route",
+       "loop_line": 35,
+       "sig": [
+        "str",
+        "list[str]"
+       ],
+       "how": "python: __flint_route_L35() changes a container it was given"
+      },
+      {
+       "function": "route",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 36: reads global nxt (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "cheapest_to_lhr.py:7: name __file__ is not defined",
+   "static": [
+    [
+     "module",
+     "module level",
+     14
+    ],
+    [
+     "module",
+     "module level",
+     23
+    ],
+    [
+     "module",
+     "module level",
+     41
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0193,
+   "flint_s_x1": 0.0294,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "forest",
+   "programs": [
+    "fire.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0155,
+   "flint_s": 0.0319,
+   "flint_cold_s": 0.0411,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "fire.py:21: *args unpacking is not in Flint v0",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 11,
+       "sig": [
+        "int",
+        "int",
+        "list[str]",
+        "?",
+        "set[tuple[int, int]]",
+        "int"
+       ],
+       "how": "python: argument 4 is a deque"
+      },
+      {
+       "function": "main",
+       "loop_line": 8,
+       "sig": [
+        "int",
+        "list[str]",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 3 is a deque"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "native, but a call fell back to python (wrong number of arguments)"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "fire.py:21: *args unpacking is not in Flint v0",
+   "static": []
+  },
+  {
+   "task": "friends",
+   "programs": [
+    "recommend.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0241,
+   "flint_s": 0.0313,
+   "flint_cold_s": 0.0352,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "recommend.py:14: open(encoding=...) is not in Flint v0",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "recommend.py:14: open(encoding=...) is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "module level",
+     14
+    ],
+    [
+     "module",
+     "module level",
+     20
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0234,
+   "flint_s_x1": 0.0318,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "grades",
+   "programs": [
+    "grades_report.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0545,
+   "flint_s": 0.0612,
+   "flint_cold_s": 0.0557,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "grades_report.py:26: a Python value meets a Flint str",
+     "functions": [
+      {
+       "function": "letter",
+       "loop_line": null,
+       "sig": [
+        "float"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 26: a Python value meets a Flint str"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "grades_report.py:26: a Python value meets a Flint str",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.036,
+   "flint_s_x1": 0.0539,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "huffman",
+   "programs": [
+    "huffman.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 3.869,
+   "flint_s": 3.7875,
+   "flint_cold_s": 0.4034,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "huffman.py:26: bytes.join needs bytes",
+     "functions": [
+      {
+       "function": "build_codes",
+       "loop_line": 14,
+       "sig": [
+        "dict[int, str]",
+        "list[tuple[int, int, tuple[int]]]",
+        "int"
+       ],
+       "how": "python: __flint_build_codes_L14() changes a container it was given"
+      },
+      {
+       "function": "decompress",
+       "loop_line": 48,
+       "sig": [
+        "str",
+        "str",
+        "?",
+        "dict[str, int]"
+       ],
+       "how": "python: argument 3 is a bytearray"
+      },
+      {
+       "function": "build_codes",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Counter"
+      },
+      {
+       "function": "build_codes",
+       "loop_line": null,
+       "sig": [
+        "dict[int, int]"
+       ],
+       "how": "python: line 21: type mismatch: tuple[int] vs tuple[int, int]"
+      },
+      {
+       "function": "compress",
+       "loop_line": null,
+       "sig": [
+        "bytes"
+       ],
+       "how": "python: line 25: bytes.join needs bytes"
+      },
+      {
+       "function": "decompress",
+       "loop_line": null,
+       "sig": [
+        "bytes"
+       ],
+       "how": "python: line 38: an int is needed here, not a py"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "huffman.py:26: bytes.join needs bytes",
+   "static": [
+    [
+     "module",
+     "if __name__ == '__main__'",
+     57
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.395,
+   "flint_s_x1": 0.4017,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "invoices",
+   "programs": [
+    "generate_invoices.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 1.0553,
+   "flint_s": 1.0373,
+   "flint_cold_s": 0.1389,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "generate_invoices.py:14: lambda is only allowed as key= or as the function given to map()",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "generate_invoices.py:14: lambda is only allowed as key= or as the function given to map()",
+   "static": [
+    [
+     "module",
+     "module level",
+     19
+    ],
+    [
+     "module",
+     "module level",
+     21
+    ],
+    [
+     "module",
+     "module level",
+     24
+    ],
+    [
+     "module",
+     "module level",
+     28
+    ],
+    [
+     "module",
+     "module level",
+     33
+    ],
+    [
+     "module",
+     "module level",
+     37
+    ],
+    [
+     "module",
+     "module level",
+     59
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.1051,
+   "flint_s_x1": 0.1125,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "islands",
+   "programs": [
+    "islands.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0443,
+   "flint_s": 0.0261,
+   "flint_cold_s": 0.0292,
+   "runs": 1,
+   "reports": [],
+   "mode": "native",
+   "rerun_why": [],
+   "hybrid_why": null,
+   "static": []
+  },
+  {
+   "task": "jsonparse",
+   "programs": [
+    "jsonstats.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3918,
+   "flint_s": 0.4037,
+   "flint_cold_s": 0.0674,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "jsonstats.py:17: class inheritance is not in Flint v0",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 204,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Parser"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 195: a Python value meets a Flint str"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "jsonstats.py:17: class inheritance is not in Flint v0",
+   "static": [
+    [
+     "method",
+     "Parser.__init__",
+     22
+    ],
+    [
+     "method",
+     "Parser.ws",
+     33
+    ],
+    [
+     "method",
+     "Parser.string",
+     38
+    ],
+    [
+     "method",
+     "Parser.number",
+     78
+    ],
+    [
+     "method",
+     "Parser.parse",
+     107
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.052,
+   "flint_s_x1": 0.0658,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "ladder",
+   "programs": [
+    "ladder.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0311,
+   "flint_s": 0.0415,
+   "flint_cold_s": 0.0436,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "ladder.py:28: type mismatch: none vs str",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "ladder.py:28: type mismatch: none vs str",
+   "static": [
+    [
+     "module",
+     "module level",
+     10
+    ],
+    [
+     "module",
+     "module level",
+     11
+    ],
+    [
+     "module",
+     "module level",
+     17
+    ],
+    [
+     "module",
+     "module level",
+     23
+    ],
+    [
+     "module",
+     "module level",
+     33
+    ]
+   ]
+  },
+  {
+   "task": "latency",
+   "programs": [
+    "latency_stats.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 1.094,
+   "flint_s": 1.1168,
+   "flint_cold_s": 0.125,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "latency_stats.py:20: name int is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 39,
+       "sig": [
+        "list[float]"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "main",
+       "loop_line": 47,
+       "sig": [
+        "list[int]",
+        "float",
+        "int",
+        "float",
+        "list[float]"
+       ],
+       "how": "python: __flint_main_L47() changes a container it was given"
+      },
+      {
+       "function": "main",
+       "loop_line": 50,
+       "sig": [
+        "?",
+        "list[int]",
+        "float",
+        "int",
+        "float"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 20: name int is not defined"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "latency_stats.py:20: name int is not defined",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0909,
+   "flint_s_x1": 0.1047,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "lcs",
+   "programs": [
+    "lcs_pairs.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 18.8835,
+   "flint_s": 0.8645,
+   "flint_cold_s": 0.8889,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "lcs_pairs.py:45: cannot unpack a py",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 56,
+       "sig": [
+        "list[str]",
+        "list[tuple[int, int, int]]",
+        "list[str]",
+        "int"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "lcs_len",
+       "loop_line": null,
+       "sig": [
+        "str",
+        "str"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 45: cannot unpack a py"
+      },
+      {
+       "function": "read_fasta",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "native, but a call fell back to python (non-ASCII text in a file)"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "lcs_pairs.py:45: cannot unpack a py",
+   "static": []
+  },
+  {
+   "task": "library",
+   "programs": [
+    "fines.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 1.065,
+   "flint_s": 0.4607,
+   "flint_cold_s": 0.0908,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "fines.py:16: a Python value meets a Flint str",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "fines.py:16: a Python value meets a Flint str",
+   "static": [
+    [
+     "module",
+     "module level",
+     16
+    ],
+    [
+     "module",
+     "module level",
+     32
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0675,
+   "flint_s_x1": 0.0779,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "life",
+   "programs": [
+    "life.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1121,
+   "flint_s": 0.1542,
+   "flint_cold_s": 0.1356,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "life.py:19: *args unpacking is not in Flint v0",
+     "functions": [
+      {
+       "function": "run",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "native, but a call fell back to python (wrong number of arguments)"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "life.py:19: *args unpacking is not in Flint v0",
+   "static": []
+  },
+  {
+   "task": "links",
+   "programs": [
+    "check_links.py"
+   ],
+   "python_exit": [
+    1
+   ],
+   "flint_exit": [
+    1
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0243,
+   "flint_s": 0.0336,
+   "flint_cold_s": 0.0378,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "check_links.py:10: sorted() of a Python value is not in Flint v0",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "check_links.py:10: sorted() of a Python value is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "module level",
+     10
+    ]
+   ]
+  },
+  {
+   "task": "logs",
+   "programs": [
+    "analyze_logs.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.4183,
+   "flint_s": 0.3909,
+   "flint_cold_s": 0.0813,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "analyze_logs.py:29: open(errors=...) is not in Flint v0",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 45,
+       "sig": [
+        "?",
+        "int"
+       ],
+       "how": "python: argument 1 is a Counter"
+      },
+      {
+       "function": "log_files",
+       "loop_line": null,
+       "sig": [
+        "list[str]"
+       ],
+       "how": "python: line 19: YieldFrom expressions are not in Flint v0"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 29: open(errors=...) is not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "analyze_logs.py:29: open(errors=...) is not in Flint v0",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0605,
+   "flint_s_x1": 0.0698,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "matmul",
+   "programs": [
+    "matmul.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.4597,
+   "flint_s": 0.4704,
+   "flint_cold_s": 0.4749,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "matmul.py:8: *args unpacking is not in Flint v0",
+     "functions": [
+      {
+       "function": "load",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "matmul",
+       "loop_line": null,
+       "sig": [
+        "list[list[int]]",
+        "list[list[int]]"
+       ],
+       "how": "python: line 8: *args unpacking is not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "matmul.py:8: *args unpacking is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "if __name__ == '__main__'",
+     11
+    ]
+   ]
+  },
+  {
+   "task": "maze",
+   "programs": [
+    "solve_maze.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0153,
+   "flint_s": 0.0366,
+   "flint_cold_s": 0.0382,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "solve_maze.py:8: lambda is only allowed as key= or as the function given to map()",
+     "functions": [
+      {
+       "function": "solve",
+       "loop_line": 16,
+       "sig": [
+        "tuple[int, int]",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 2 is a dict holding None"
+      },
+      {
+       "function": "solve",
+       "loop_line": 21,
+       "sig": [
+        "int",
+        "tuple[int, int]",
+        "list[str]",
+        "?",
+        "?",
+        "int"
+       ],
+       "how": "python: argument 4 is a dict holding None"
+      },
+      {
+       "function": "solve",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 8: lambda is only allowed as key= or as the function given to map()"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "solve_maze.py:8: lambda is only allowed as key= or as the function given to map()",
+   "static": []
+  },
+  {
+   "task": "median",
+   "programs": [
+    "running_median.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.7191,
+   "flint_s": 0.1882,
+   "flint_cold_s": 0.0457,
+   "runs": 1,
+   "reports": [],
+   "mode": "native",
+   "rerun_why": [],
+   "hybrid_why": null,
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0778,
+   "flint_s_x1": 0.0366,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "meetings",
+   "programs": [
+    "free_slots.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0161,
+   "flint_s": 0.0288,
+   "flint_cold_s": 0.0301,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "free_slots.py:20: open(encoding=...) is not in Flint v0",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 34,
+       "sig": [
+        "dict[str, list[tuple[int, int]]]",
+        "int"
+       ],
+       "how": "python: line 35: reads global DAYS (a list, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 18: reads global DAYS (a list, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "free_slots.py:20: open(encoding=...) is not in Flint v0",
+   "static": []
+  },
+  {
+   "task": "monty",
+   "programs": [
+    "monty_hall.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": false,
+   "identical": true,
+   "python_s": 0.766,
+   "flint_s": 1.1558,
+   "flint_cold_s": 1.3284,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "monty_hall.py:23: a Python value meets a Flint int",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 21,
+       "sig": [
+        "int",
+        "?",
+        "int",
+        "int"
+       ],
+       "how": "python: argument 2 is a Random"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 23: a Python value meets a Flint int"
+      },
+      {
+       "function": "play",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Random"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "monty_hall.py:23: a Python value meets a Flint int",
+   "static": []
+  },
+  {
+   "task": "orbits",
+   "programs": [
+    "orbits.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 1.6314,
+   "flint_s": 1.606,
+   "flint_cold_s": 1.587,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "orbits.py:51: *args unpacking is not in Flint v0",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 38,
+       "sig": [
+        "?",
+        "float",
+        "?",
+        "int",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 1 is a ndarray"
+      },
+      {
+       "function": "load",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: list index out of range"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: list index out of range"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "orbits.py:51: *args unpacking is not in Flint v0",
+   "static": []
+  },
+  {
+   "task": "payroll",
+   "programs": [
+    "payroll.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.4745,
+   "flint_s": 0.4825,
+   "flint_cold_s": 0.0731,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "payroll.py:12: open(encoding=...) is not in Flint v0",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "payroll.py:12: open(encoding=...) is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "module level",
+     12
+    ],
+    [
+     "module",
+     "module level",
+     16
+    ],
+    [
+     "module",
+     "module level",
+     26
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0639,
+   "flint_s_x1": 0.0732,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "photos",
+   "programs": [
+    "finddupes.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0217,
+   "flint_s": 0.3728,
+   "flint_cold_s": 0.5432,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "finddupes.py:53: name __doc__ is not defined",
+     "functions": [
+      {
+       "function": "keep_rank",
+       "loop_line": null,
+       "sig": [
+        "str",
+        "str"
+       ],
+       "how": "python: C++ backend rejected extension code (flx_79b9ad3a9cbaa982.cpp):"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 62: set() of a Python value is not in Flint v0"
+      },
+      {
+       "function": "sha256",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 23: iter() with 2 arguments is not in Flint v0"
+      },
+      {
+       "function": "walk",
+       "loop_line": null,
+       "sig": [
+        "str",
+        "set[str]"
+       ],
+       "how": "python: line 29: cannot unpack a py"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "finddupes.py:53: name __doc__ is not defined",
+   "static": []
+  },
+  {
+   "task": "poker",
+   "programs": [
+    "poker.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.688,
+   "flint_s": 0.9722,
+   "flint_cold_s": 0.1261,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "poker.py:59: name os is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 47: reads global RANKS (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "score",
+       "loop_line": null,
+       "sig": [
+        "list[str]"
+       ],
+       "how": "python: line 11: reads global RANKS (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "poker.py:59: name os is not defined",
+   "static": [
+    [
+     "module",
+     "module level",
+     6
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0803,
+   "flint_s_x1": 0.1294,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "queens",
+   "programs": [
+    "queens.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1705,
+   "flint_s": 0.184,
+   "flint_cold_s": 0.1847,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "queens.py:8: nested functions are not in Flint v0",
+     "functions": [
+      {
+       "function": "count",
+       "loop_line": null,
+       "sig": [
+        "int"
+       ],
+       "how": "python: line 8: nested functions are not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "queens.py:8: nested functions are not in Flint v0",
+   "static": [
+    [
+     "nested",
+     "count.solve",
+     8
+    ],
+    [
+     "module",
+     "if __name__ == '__main__'",
+     22
+    ]
+   ]
+  },
+  {
+   "task": "ratelimit",
+   "programs": [
+    "ratelimit.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.4065,
+   "flint_s": 0.3642,
+   "flint_cold_s": 0.0611,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "ratelimit.py:13: name float is not defined",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "ratelimit.py:13: name float is not defined",
+   "static": [
+    [
+     "module",
+     "module level",
+     20
+    ],
+    [
+     "module",
+     "module level",
+     31
+    ],
+    [
+     "module",
+     "module level",
+     46
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0496,
+   "flint_s_x1": 0.0597,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "reconcile",
+   "programs": [
+    "reconcile.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0299,
+   "flint_s": 0.04,
+   "flint_cold_s": 0.0344,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "reconcile.py:29: map() takes int, float, str, a lambda or a top-level def",
+     "functions": [
+      {
+       "function": "load",
+       "loop_line": null,
+       "sig": [
+        "str",
+        "str"
+       ],
+       "how": "python: line 15: open(newline=...) is not in Flint v0"
+      },
+      {
+       "function": "show",
+       "loop_line": null,
+       "sig": [
+        "dict[str, list[dict[str, str]]]",
+        "str"
+       ],
+       "how": "native"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "reconcile.py:29: map() takes int, float, str, a lambda or a top-level def",
+   "static": [
+    [
+     "module",
+     "module level",
+     27
+    ],
+    [
+     "module",
+     "module level",
+     28
+    ],
+    [
+     "module",
+     "module level",
+     36
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0188,
+   "flint_s_x1": 0.032,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "reviews",
+   "programs": [
+    "analyze_reviews.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3142,
+   "flint_s": 0.4732,
+   "flint_cold_s": 0.0615,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "analyze_reviews.py:11: defaultdict factory must be int, float, str, list or set",
+     "functions": []
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "analyze_reviews.py:11: defaultdict factory must be int, float, str, list or set",
+   "static": [
+    [
+     "module",
+     "module level",
+     14
+    ],
+    [
+     "module",
+     "module level",
+     23
+    ],
+    [
+     "module",
+     "module level",
+     29
+    ],
+    [
+     "module",
+     "module level",
+     31
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0469,
+   "flint_s_x1": 0.0551,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "roman",
+   "programs": [
+    "roman.py"
+   ],
+   "python_exit": [
+    0,
+    0
+   ],
+   "flint_exit": [
+    0,
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.7149,
+   "flint_s": 1.7106,
+   "flint_cold_s": 0.2384,
+   "runs": 2,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "roman.py:29: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 31,
+       "sig": [
+        "int",
+        "?",
+        "int",
+        "int",
+        "bool"
+       ],
+       "how": "python: argument 2 is a PosixPath"
+      },
+      {
+       "function": "parse",
+       "loop_line": 20,
+       "sig": [
+        "str",
+        "int"
+       ],
+       "how": "python: line 22: reads global VALUES (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 28: reads global CANONICAL (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "parse",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 17: reads global CANONICAL (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "roman.py:29: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 31,
+       "sig": [
+        "int",
+        "?",
+        "int",
+        "int",
+        "bool"
+       ],
+       "how": "python: argument 2 is a PosixPath"
+      },
+      {
+       "function": "parse",
+       "loop_line": 20,
+       "sig": [
+        "str",
+        "int"
+       ],
+       "how": "python: line 22: reads global VALUES (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 28: reads global CANONICAL (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "parse",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 17: reads global CANONICAL (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "roman.py:29: name __file__ is not defined",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.1181,
+   "flint_s_x1": 0.2344,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "slugs",
+   "programs": [
+    "slugify.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.2229,
+   "flint_s": 0.2853,
+   "flint_cold_s": 0.0599,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "slugify.py:8: non-ASCII text is not in native Flint yet (it runs in CPython)",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 28,
+       "sig": [
+        "?",
+        "?",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 1 is an empty dict"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 25: open(encoding=...) is not in Flint v0"
+      },
+      {
+       "function": "slugify",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a non-ASCII str"
+      },
+      {
+       "function": "slugify",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 14: reads global SPECIAL (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "slugify.py:8: non-ASCII text is not in native Flint yet (it runs in CPython)",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0406,
+   "flint_s_x1": 0.0557,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "sorts",
+   "programs": [
+    "sorts.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    1
+   ],
+   "deterministic": false,
+   "identical": false,
+   "diff": "run 0, stdout line 4: python 'built-in        0.0190          1.0x  (reference)' vs flint 'built-in        0.0191          1.0x  (reference)'",
+   "python_s": 13.9211,
+   "flint_s": 5.4319,
+   "flint_cold_s": 0.46,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "sorts.py:79: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "heapsort",
+       "loop_line": 70,
+       "sig": [
+        "int"
+       ],
+       "how": "python: line 72: unsupported call"
+      },
+      {
+       "function": "main",
+       "loop_line": 92,
+       "sig": [
+        "float",
+        "list[int]",
+        "list[int]",
+        "bool"
+       ],
+       "how": "python: line 93: merge_sort is a function; Flint v0 only calls functions, it does not pass them around"
+      },
+      {
+       "function": "quicksort",
+       "loop_line": 33,
+       "sig": [
+        "list[int]",
+        "list[tuple[int, int]]"
+       ],
+       "how": "python: __flint_quicksort_L33() changes a container it was given"
+      },
+      {
+       "function": "heapsort",
+       "loop_line": null,
+       "sig": [
+        "list[int]"
+       ],
+       "how": "python: heapsort() changes a container it was given"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 80: a Python value meets a Flint str"
+      },
+      {
+       "function": "merge_sort",
+       "loop_line": null,
+       "sig": [
+        "list[int]"
+       ],
+       "how": "native"
+      },
+      {
+       "function": "quicksort",
+       "loop_line": null,
+       "sig": [
+        "list[int]"
+       ],
+       "how": "python: line 36: an int is needed here, not a py"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "sorts.py:79: name __file__ is not defined",
+   "static": [
+    [
+     "nested",
+     "heapsort.sift_down",
+     56
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": false,
+   "diff_scaled": "run 0, stdout line 4: python 'built-in        0.2603          1.0x  (reference)' vs flint 'built-in        0.2614          1.0x  (reference)'",
+   "python_s_x1": 0.9926,
+   "flint_s_x1": 0.4571,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "spell",
+   "programs": [
+    "suggest.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 12.5347,
+   "flint_s": 2.525,
+   "flint_cold_s": 2.5154,
+   "runs": 1,
+   "reports": [],
+   "mode": "native",
+   "rerun_why": [],
+   "hybrid_why": null,
+   "static": []
+  },
+  {
+   "task": "stairs",
+   "programs": [
+    "stairs.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0126,
+   "flint_s": 0.0485,
+   "flint_cold_s": 0.0481,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": "an int outgrew 64 bits",
+     "hybrid_why": null,
+     "functions": [
+      {
+       "function": "ways",
+       "loop_line": 5,
+       "sig": [
+        "list[int]",
+        "int",
+        "tuple[int, int, int]"
+       ],
+       "how": "python: __flint_ways_L5() changes a container it was given"
+      },
+      {
+       "function": "ways",
+       "loop_line": null,
+       "sig": [
+        "int"
+       ],
+       "how": "native, but a call fell back to python (wrong number of arguments)"
+      }
+     ]
+    }
+   ],
+   "mode": "native, reran in CPython",
+   "rerun_why": [
+    "an int outgrew 64 bits"
+   ],
+   "hybrid_why": null,
+   "static": []
+  },
+  {
+   "task": "sudoku",
+   "programs": [
+    "solve.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3432,
+   "flint_s": 0.3979,
+   "flint_cold_s": 0.0648,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "solve.py:20: type mismatch: none vs int",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 36,
+       "sig": [
+        "?",
+        "str"
+       ],
+       "how": "python: argument 1 is an empty list"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 36: reads global PEERS (a list, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "solve",
+       "loop_line": null,
+       "sig": [
+        "list[int]"
+       ],
+       "how": "python: solve() changes a container it was given"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "solve.py:20: type mismatch: none vs int",
+   "static": [
+    [
+     "module",
+     "module level",
+     6
+    ]
+   ],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0431,
+   "flint_s_x1": 0.0633,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "tictactoe",
+   "programs": [
+    "tictactoe.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.3293,
+   "flint_s": 0.5756,
+   "flint_cold_s": 0.5981,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "tictactoe.py:34: the only decorator is @export (from js import export)",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 56,
+       "sig": [
+        "list[str]"
+       ],
+       "how": "python: value() is decorated"
+      },
+      {
+       "function": "explore",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 20: nested functions are not in Flint v0"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: value() is decorated"
+      },
+      {
+       "function": "winner",
+       "loop_line": null,
+       "sig": [
+        "str"
+       ],
+       "how": "python: line 9: reads global LINES (a list, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "tictactoe.py:34: the only decorator is @export (from js import export)",
+   "static": [
+    [
+     "nested",
+     "explore.go",
+     20
+    ]
+   ]
+  },
+  {
+   "task": "toc",
+   "programs": [
+    "make_toc.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.0597,
+   "flint_s": 0.0709,
+   "flint_cold_s": 0.0391,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "make_toc.py:28: a Python value meets a Flint none",
+     "functions": [
+      {
+       "function": "build_toc",
+       "loop_line": 43,
+       "sig": [
+        "list[str]",
+        "?",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 2 is an empty list"
+      },
+      {
+       "function": "build_toc",
+       "loop_line": null,
+       "sig": [
+        "list[str]"
+       ],
+       "how": "python: line 42: reads global FENCE (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      },
+      {
+       "function": "headings",
+       "loop_line": null,
+       "sig": [
+        "list[str]"
+       ],
+       "how": "python: line 24: reads global FENCE (a Pattern); only int, float, str and bool globals, and tuples of them, reach native code"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "make_toc.py:28: a Python value meets a Flint none",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0226,
+   "flint_s_x1": 0.0369,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "todo",
+   "programs": [
+    "todo.py"
+   ],
+   "python_exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "flint_exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1601,
+   "flint_s": 0.2544,
+   "flint_cold_s": 0.2536,
+   "runs": 8,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": []
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "cmd_list",
+       "loop_line": 71,
+       "sig": [
+        "list[dict[str, int]]",
+        "str"
+       ],
+       "how": "python: line 74: this and/or mixes kinds of value; Flint v0 compiles it only as a condition"
+      },
+      {
+       "function": "cmd_list",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      }
+     ]
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "find",
+       "loop_line": null,
+       "sig": [
+        "dict[str, int]",
+        "int"
+       ],
+       "how": "python: line 44: cannot loop over a int"
+      }
+     ]
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "find",
+       "loop_line": null,
+       "sig": [
+        "dict[str, int]",
+        "int"
+       ],
+       "how": "python: line 44: cannot loop over a int"
+      }
+     ]
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "todo.py:18: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "cmd_list",
+       "loop_line": 71,
+       "sig": [
+        "list[dict[str, int]]",
+        "str"
+       ],
+       "how": "python: line 74: this and/or mixes kinds of value; Flint v0 compiles it only as a condition"
+      },
+      {
+       "function": "cmd_list",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "todo.py:18: name __file__ is not defined",
+   "static": []
+  },
+  {
+   "task": "tour",
+   "programs": [
+    "tsp.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 6.8233,
+   "flint_s": 6.9767,
+   "flint_cold_s": 6.8086,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "tsp.py:6: open(encoding=...) is not in Flint v0",
+     "functions": [
+      {
+       "function": "nn",
+       "loop_line": 16,
+       "sig": [
+        "list[int]",
+        "?"
+       ],
+       "how": "python: argument 2 is a ndarray"
+      },
+      {
+       "function": "two_opt",
+       "loop_line": 23,
+       "sig": [
+        "bool",
+        "?",
+        "?"
+       ],
+       "how": "python: argument 2 is a ndarray"
+      },
+      {
+       "function": "local",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a ndarray"
+      },
+      {
+       "function": "nn",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 15: name bool is not defined"
+      },
+      {
+       "function": "or_opt",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a ndarray"
+      },
+      {
+       "function": "two_opt",
+       "loop_line": null,
+       "sig": [
+        "?"
+       ],
+       "how": "python: argument 1 is a ndarray"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "tsp.py:6: open(encoding=...) is not in Flint v0",
+   "static": [
+    [
+     "module",
+     "module level",
+     7
+    ],
+    [
+     "module",
+     "module level",
+     66
+    ],
+    [
+     "module",
+     "module level",
+     71
+    ]
+   ]
+  },
+  {
+   "task": "wc",
+   "programs": [
+    "wc.py"
+   ],
+   "python_exit": [
+    0
+   ],
+   "flint_exit": [
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.1157,
+   "flint_s": 0.1106,
+   "flint_cold_s": 0.0533,
+   "runs": 1,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "wc.py:18: name __file__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 24,
+       "sig": [
+        "list[tuple[int, int, int, str]]",
+        "int"
+       ],
+       "how": "python: line 26: nested {} inside a format spec is not in Flint v0"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 19: sorted() of a Python value is not in Flint v0"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "wc.py:18: name __file__ is not defined",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.0299,
+   "flint_s_x1": 0.0425,
+   "rerun_why_scaled": []
+  },
+  {
+   "task": "words",
+   "programs": [
+    "topwords.py"
+   ],
+   "python_exit": [
+    0,
+    0
+   ],
+   "flint_exit": [
+    0,
+    0
+   ],
+   "deterministic": true,
+   "identical": true,
+   "python_s": 0.4105,
+   "flint_s": 0.4314,
+   "flint_cold_s": 0.1034,
+   "runs": 2,
+   "reports": [
+    {
+     "rerun_why": null,
+     "hybrid_why": "topwords.py:32: name __doc__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 50,
+       "sig": [
+        "?",
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 33: name int is not defined"
+      }
+     ]
+    },
+    {
+     "rerun_why": null,
+     "hybrid_why": "topwords.py:32: name __doc__ is not defined",
+     "functions": [
+      {
+       "function": "main",
+       "loop_line": 50,
+       "sig": [
+        "?",
+        "?"
+       ],
+       "how": "python: argument 1 is a Namespace"
+      },
+      {
+       "function": "main",
+       "loop_line": null,
+       "sig": [],
+       "how": "python: line 33: name int is not defined"
+      }
+     ]
+    }
+   ],
+   "mode": "hybrid",
+   "rerun_why": [],
+   "hybrid_why": "topwords.py:32: name __doc__ is not defined",
+   "static": [],
+   "scale": 10,
+   "identical_scaled": true,
+   "python_s_x1": 0.081,
+   "flint_s_x1": 0.1014,
+   "rerun_why_scaled": []
+  }
+ ],
+ "scale": 10
+}
