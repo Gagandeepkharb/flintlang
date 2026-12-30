@@ -16,7 +16,6 @@ import ast
 import builtins
 import io
 import os
-import subprocess
 import sys
 
 from flintlang import launch
@@ -430,6 +429,7 @@ class Hybrid:
             why = f"internal error: {type(e).__name__}: {(str(e).splitlines() or [''])[0]}"
             warn_once(f"flint: internal error compiling {name}(); it runs in Python (please report it: "
                       f"https://github.com/okarin1511/flintlang/issues)\n  {why[len('internal error: '):]}")
+            import subprocess  # here, not at the top: a cached run never needs it
             if isinstance(e, (OSError, subprocess.SubprocessError)):
                 self.no(name, sig, why)
                 return False
