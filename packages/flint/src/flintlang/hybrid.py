@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tokenize
 
@@ -343,7 +344,7 @@ class Hybrid:
         if isinstance(impl, str):
             self.decisions.put(name, sig, self.globals, names, "native:" + impl)
             return self.load(name, sig, impl, names)
-        if impl is not None:  # a backend failure: not remembered, so it is reported again next time
+        if impl is not None:  # a failure that may not happen again (no compiler, a full disk): not remembered
             return None
         self.decisions.put(name, sig, self.globals, names, "python:" + self.report[(name, sig)][len("python: "):])
         return None
@@ -360,8 +361,8 @@ class Hybrid:
         return getattr(m, name)
 
     def analyse_and_build(self, name, sig, names):
-        """The extension's path, None if the function stays in Python, or False on a backend failure.
-        Fills `names` with the globals the compiled code reads."""
+        """The extension's path, None if the function stays in Python, or False on a failure that may
+        not happen again. Fills `names` with the globals the compiled code reads."""
         fns = self.closure(name)
         by_name = {f.name: f for f in fns}
         # Only containers that come from Python matter: callees may change what the compiled code created itself.
@@ -410,12 +411,22 @@ class Hybrid:
             with open(failed, "w") as f:
                 f.write(f"{line}\t{e.msg}")
             return self.no(name, sig, where(line, e.msg))
-        except Exception as e:  # noqa: BLE001 - a backend failure must not break the program
+        except Exception as e:  # noqa: BLE001 - a compiler or backend bug must not break the program
             # Unlike an unsupported construct, this is Flint's fault: say so even without FLINT_REPORT.
+            why = f"internal error: {type(e).__name__}: {(str(e).splitlines() or [''])[0]}"
             warn_once(f"flint: internal error compiling {name}(); it runs in Python (please report it: "
-                      f"https://github.com/okarin1511/flintlang/issues)\n  {str(e).splitlines()[0]}")
-            self.no(name, sig, str(e).splitlines()[0])
-            return False
+                      f"https://github.com/okarin1511/flintlang/issues)\n  {why[len('internal error: '):]}")
+            if isinstance(e, (OSError, subprocess.SubprocessError)):
+                self.no(name, sig, why)
+                return False
+            # The same code fails the same way: remember it like a built extension, so it is not rebuilt every run.
+            try:
+                os.makedirs(flintc.CACHE, exist_ok=True)
+                with open(failed, "w") as f:
+                    f.write(f"\t{why}")
+            except OSError:
+                pass
+            return self.no(name, sig, why)
         return so
 
     def no(self, name, sig, why):

@@ -261,6 +261,30 @@ def test_backend_failure_runs_in_python(tmp_path):
     assert b.returncode == 2 and "rejected" in b.stderr
 
 
+def test_rejected_function_is_not_rebuilt_every_run(tmp_path):
+    # A function the C++ backend rejects (a Flint bug) runs in Python, and the next run remembers that
+    # instead of compiling it again, with the reason in FLINT_REPORT_JSON. (json keeps the program hybrid.)
+    log = tmp_path / "cxx.log"
+    cxx = tmp_path / "cxx"
+    cxx.write_text(f'#!/bin/sh\ncase "$*" in *c++-header*) exec clang++ "$@";; esac\necho x >> {log}\n'
+                   'echo "rejected" >&2\nexit 1\n')
+    cxx.chmod(0o755)
+    src = "import json\n\n\ndef f(n):\n    t = 0\n    for i in range(n):\n        t += i\n    return t\n\n\nprint(f(json.loads('10')))\n"
+    (tmp_path / "prog.py").write_text(src)
+    out = tmp_path / "report.jsonl"
+    env = {**os.environ, "FLINT_CXX": str(cxx), "FLINT_CACHE": str(tmp_path / "cache"), "FLINT_REPORT_JSON": str(out)}
+    builds = []
+    for _ in range(2):
+        got = subprocess.run([sys.executable, "-m", "flintlang", "run", str(tmp_path / "prog.py")], capture_output=True,
+                             text=True, env=env)
+        assert got.returncode == 0 and got.stdout == "45\n"
+        builds.append(len(log.read_text().splitlines()))
+    assert builds[0] >= 1 and builds[1] == builds[0]  # f() and its outlined loop, the first time only
+    for entry in [json.loads(line) for line in out.read_text().splitlines()]:
+        how = {fn["function"]: fn["how"] for fn in entry["functions"]}
+        assert how["f"].startswith("python: internal error: RuntimeError: C++ backend rejected")
+
+
 @pytest.mark.parametrize("args", [["build"], ["emit"], ["build", "--web"]])
 def test_missing_file_reports_clean_error(tmp_path, args):
     missing = str(tmp_path / "missing.py")
