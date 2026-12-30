@@ -276,7 +276,9 @@ NUM = re.compile(rb"\d+(?:\.\d+)?(?:e-?\d+)?")
 
 
 def mask(x):
-    return NUM.sub(b"N", x)
+    """Output with every number (timings, unseeded randomness) as N, and runs of blanks as one, since a
+    number of another width shifts the padding around it."""
+    return re.sub(rb"[ \t]+", b" ", NUM.sub(b"N", x))
 
 
 def same(a, b, masked):
@@ -342,7 +344,7 @@ def measure_one(name, py, flint, src, cache, timeout, scale):
     row["deterministic"] = deterministic
     row["identical"] = same(p1, f1, not deterministic) and same(p1, f2, not deterministic)
     if not row["identical"]:
-        row["diff"] = first_diff(p1, f1 if not same(p1, f1, not deterministic) else f2)
+        row["diff"] = first_diff(p1, f1 if not same(p1, f1, not deterministic) else f2, not deterministic)
     row["python_s"] = round(min(p1[3], p2[3]), 4)
     row["flint_s"] = round(f2[3], 4)
     row["flint_cold_s"] = round(cold, 4)
@@ -370,7 +372,7 @@ def measure_one(name, py, flint, src, cache, timeout, scale):
         row["scale"] = scale
         row["identical_scaled"] = same(b1, b0, not deterministic) and same(b1, b2, not deterministic)
         if not row["identical_scaled"]:
-            row["diff_scaled"] = first_diff(b1, b0 if not same(b1, b0, not deterministic) else b2)
+            row["diff_scaled"] = first_diff(b1, b0 if not same(b1, b0, not deterministic) else b2, not deterministic)
         row["python_s_x1"], row["flint_s_x1"] = row["python_s"], row["flint_s"]
         row["python_s"], row["flint_s"] = round(b1[3], 4), round(b2[3], 4)
         big_reports = [json.loads(line) for line in open(big)] if os.path.exists(big) else []
@@ -378,8 +380,10 @@ def measure_one(name, py, flint, src, cache, timeout, scale):
     return row
 
 
-def first_diff(a, b):
+def first_diff(a, b, masked=False):
+    f = mask if masked else (lambda x: x)
     for i, (x, y) in enumerate(zip(a[0], b[0])):
+        x, y = f(x), f(y)
         if x != y:
             xl, yl = x.decode(errors="replace").splitlines(), y.decode(errors="replace").splitlines()
             for j, (u, v) in enumerate(zip(xl, yl)):
@@ -389,7 +393,7 @@ def first_diff(a, b):
     if a[1] != b[1]:
         return f"exit codes: python {a[1]} vs flint {b[1]}"
     for k in sorted(set(a[2]) | set(b[2])):
-        if a[2].get(k) != b[2].get(k):
+        if f(a[2].get(k, b"")) != f(b[2].get(k, b"")) or (k in a[2]) != (k in b[2]):
             return f"file {k} differs"
     return "?"
 
@@ -426,6 +430,7 @@ NATIVE_MODULES = {"sys", "math", "heapq", "bisect", "collections", "string", "da
 
 # A fallback message goes into the first category whose pattern matches it.
 CATEGORIES = [
+    ("native calls too quick to pay for the hybrid wrapper (timed, then run in Python)", r"costs more than it saves"),
     ("internal compiler error", r"internal error|backend rejected|list index out of range|object has no attribute"),
     ("non-ASCII strings", r"non-ASCII"),
     ("ints past 64 bits", r"64 bits"),
@@ -450,7 +455,8 @@ CATEGORIES = [
     ("mutates a list/dict it was given", r"changes a container it was given"),
     ("try/except next to library calls", r"\btry\b"),
     ("class methods (hybrid mode compiles top-level functions only)", r"^a class method"),
-    ("loops at module level (only loops inside functions are outlined)", r"^a module-level loop"),
+    ("module-level loops that cannot be moved out (read by functions, the stdin read twice, ...)",
+     r"^a module-level loop"),
     ("falls back at run time", r"^falls back at run time"),
     ("ints past 64 bits", r"restarted in CPython: an int outgrew"),
 ]
@@ -519,7 +525,7 @@ def function_rows(r, info):
     best = {}
     for rep in r["reports"]:
         for e in rep.get("functions", []):
-            if e["loop_line"] is not None:
+            if e["loop_line"] is not None and e["function"] != "<module>":
                 continue
             how = e["how"]
             old = best.get(e["function"])
@@ -527,6 +533,7 @@ def function_rows(r, info):
                     (how.startswith("native, but") and not old.startswith("native")):
                 best[e["function"]] = how
     out = []
+    module = best.pop("<module>", None)  # outlined module-level loops: the module body counts as one function
     for fn, how in best.items():
         if how == "native":
             out.append({"native": True, "why": ""})
@@ -540,8 +547,12 @@ def function_rows(r, info):
             out.append({"native": False, "why": "a class method: hybrid mode compiles top-level functions only"})
         elif kind == "nested":
             out.append({"native": False, "why": "nested functions are not compiled in hybrid mode"})
-    if any(k == "module" for k, _, _ in r["static"]):  # the module body counts as one function
-        out.append({"native": False, "why": "a module-level loop: only loops inside functions are outlined"})
+    if module == "native":
+        out.append({"native": True, "why": ""})
+    elif module is not None:
+        out.append({"native": False, "why": strip_where(module.removeprefix("python: "))})
+    elif any(k == "module" for k, _, _ in r["static"]):
+        out.append({"native": False, "why": "a module-level loop that cannot be moved out of the module body"})
     return out
 
 
@@ -550,7 +561,7 @@ def loop_rows(r):
     best = {}
     for rep in r["reports"]:
         for e in rep.get("functions", []):
-            if e["loop_line"] is None:
+            if e["loop_line"] is None or e["function"] == "<module>":  # module loops: counted as the module body
                 continue
             k = (e["function"], e["loop_line"])
             if k not in best or e["how"] == "native":
