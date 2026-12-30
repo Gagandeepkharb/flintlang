@@ -1631,11 +1631,13 @@ bool operator>=(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) { return
 
 // ---------- format specs ("{:>8.2f}", "%5d")
 
-struct Spec { char fill = ' ', align = 0, sign = '-', type = 0, gsep = ','; bool zero = false, comma = false; int width = 0, prec = -1; };
+// The fill is one character: its UTF-8 bytes. Widths count code points.
+struct Spec { char fill[4] = {' '}; int fw = 1; char align = 0, sign = '-', type = 0, gsep = ','; bool zero = false, comma = false; int width = 0, prec = -1; };
 inline Spec parse_spec(const char* s) {
   Spec p;
   auto isal = [](char c) { return c == '<' || c == '>' || c == '^' || c == '='; };
-  if (s[0] && isal(s[1])) { p.fill = s[0]; p.align = s[1]; s += 2; }
+  int w0 = s[0] ? u8w(s[0]) : 1;
+  if (s[0] && isal(s[w0])) { memcpy(p.fill, s, (size_t)w0); p.fw = w0; p.align = s[w0]; s += w0 + 1; }
   else if (isal(s[0])) { p.align = s[0]; s++; }
   if (*s == '+' || *s == '-' || *s == ' ') p.sign = *s++;
   if (*s == '0') { p.zero = true; s++; }
@@ -1652,10 +1654,13 @@ inline void group3(std::string& digits, char sep = ',', int every = 3) {
   size_t end = dot == std::string::npos ? digits.size() : dot;
   for (i64 i = (i64)end - every; i > (i64)start; i -= every) digits.insert((size_t)i, 1, sep);
 }
+inline void fill_n(std::string& o, i64 n, const Spec& p) {
+  if (p.fw == 1) o.append((size_t)n, p.fill[0]);
+  else for (i64 i = 0; i < n; i++) o.append(p.fill, (size_t)p.fw);
+}
 inline void pad(std::string& o, std::string body, const Spec& p, char dalign) {
   char a = p.align ? p.align : dalign;
-  if (g_uni && p.width && !all_ascii(body.data(), (i64)body.size())) beyond_native("a width for non-ASCII text");
-  i64 n = p.width - (i64)body.size();
+  i64 n = p.width - (g_uni ? u8count(body.data(), (i64)body.size()) : (i64)body.size());
   if (n <= 0) { o += body; return; }
   if (p.zero && !p.align) {
     size_t s = (!body.empty() && (body[0] == '-' || body[0] == '+')) ? 1 : 0;
@@ -1663,9 +1668,13 @@ inline void pad(std::string& o, std::string body, const Spec& p, char dalign) {
     o += body;
     return;
   }
-  if (a == '<') { o += body; o.append(n, p.fill); }
-  else if (a == '^') { o.append(n / 2, p.fill); o += body; o.append(n - n / 2, p.fill); }
-  else { o.append(n, p.fill); o += body; }
+  if (a == '=') {  // the fill goes after the sign
+    size_t sg = (!body.empty() && (body[0] == '-' || body[0] == '+' || body[0] == ' ')) ? 1 : 0;
+    o.append(body, 0, sg); fill_n(o, n, p); o.append(body, sg, std::string::npos);
+  }
+  else if (a == '<') { o += body; fill_n(o, n, p); }
+  else if (a == '^') { fill_n(o, n / 2, p); o += body; fill_n(o, n - n / 2, p); }
+  else { fill_n(o, n, p); o += body; }
 }
 [[noreturn]] inline void bad_code(char t, const char* type) {
   die("ValueError", (std::string("Unknown format code '") + t + "' for object of type '" + type + "'").c_str());
@@ -1743,8 +1752,11 @@ inline void fmt(std::string& o, Num x, const char* spec) {
 inline void fmt(std::string& o, Str s, const char* spec) {
   Spec p = parse_spec(spec);
   if (p.type && p.type != 's') bad_code(p.type, "str");
-  if (p.prec >= 0 && uni(s)) beyond_native("a precision for non-ASCII text");
-  std::string b(s.p, (size_t)(p.prec >= 0 ? std::min<i64>(p.prec, s.n) : s.n));
+  if (p.align == '=') die("ValueError", "'=' alignment not allowed in string format specifier");
+  if (p.zero && !p.align) { p.zero = false; p.fill[0] = '0'; p.fw = 1; }  // "05" on a str: zeros on the right
+  i64 keep = s.n;  // a precision keeps that many characters
+  if (p.prec >= 0) keep = uni(s) ? cp_off(s, std::min<i64>(p.prec, cp_len(s))) : std::min<i64>(p.prec, s.n);
+  std::string b(s.p, (size_t)keep);
   pad(o, b, p, '<');
 }
 template <class T> void fmt(std::string& o, const T& x, const char* spec) {
@@ -2387,7 +2399,6 @@ STR_SAME(isascii)
 STR_ASCII(lower) STR_ASCII(upper) STR_ASCII(capitalize) STR_ASCII(title) STR_ASCII(swapcase) STR_ASCII(casefold)
 STR_ASCII(isalpha) STR_ASCII(isdigit) STR_ASCII(isalnum) STR_ASCII(isspace) STR_ASCII(islower) STR_ASCII(isupper)
 STR_ASCII(istitle) STR_ASCII(isnumeric) STR_ASCII(isdecimal) STR_ASCII(isidentifier) STR_ASCII(isprintable)
-STR_ASCII(zfill)
 // Whitespace and line breaks, as str.split(), strip() and splitlines() see them: ASCII ones by the
 // table above, others (U+00A0, U+3000, U+2028, ...) by CPython's Unicode tables.
 inline bool ws_at(const char* p) { return (unsigned char)*p < 0x80 ? isws(*p) : uflag(u8cp(p), U_SPACE); }
@@ -2546,9 +2557,36 @@ inline Str s_expandtabs(Str s, i64 tab = 8) {
   }
   return mkstr(o);
 }
-inline Str s_ljust(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.ljust() of non-ASCII text"); return a_ljust(s, w, f); }
-inline Str s_rjust(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.rjust() of non-ASCII text"); return a_rjust(s, w, f); }
-inline Str s_center(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.center() of non-ASCII text"); return a_center(s, w, f); }
+// ljust, rjust, center, zfill: widths in code points, and any one character as the fill.
+inline Str u_fill(Str f) {
+  if (cp_len(f) != 1) die("TypeError", "The fill character must be exactly one character long");
+  return f;
+}
+inline Str u_pad(Str s, i64 left, i64 right, Str f) {
+  std::string o;
+  o.reserve((size_t)(s.n + (left + right) * f.n));
+  for (i64 i = 0; i < left; i++) o.append(f.p, (size_t)f.n);
+  o.append(s.p, (size_t)s.n);
+  for (i64 i = 0; i < right; i++) o.append(f.p, (size_t)f.n);
+  return mkstr(o);
+}
+inline Str s_ljust(Str s, i64 w, Str f = Str(" ", 1)) { u_fill(f); i64 n = cp_len(s); return w <= n ? s : u_pad(s, 0, w - n, f); }
+inline Str s_rjust(Str s, i64 w, Str f = Str(" ", 1)) { u_fill(f); i64 n = cp_len(s); return w <= n ? s : u_pad(s, w - n, 0, f); }
+inline Str s_center(Str s, i64 w, Str f = Str(" ", 1)) {
+  u_fill(f);
+  i64 n = cp_len(s);
+  if (w <= n) return s;
+  i64 marg = w - n, left = marg / 2 + (marg & w & 1);  // CPython's rounding for odd margins
+  return u_pad(s, left, marg - left, f);
+}
+inline Str s_zfill(Str s, i64 w) {
+  i64 n = cp_len(s);
+  if (n >= w) return s;
+  std::string o(s.p, (size_t)s.n);
+  size_t at = (!o.empty() && (o[0] == '-' || o[0] == '+')) ? 1 : 0;
+  o.insert(at, (size_t)(w - n), '0');
+  return mkstr(o);
+}
 inline i64 a_ord_at(Str s, i64 i) {  // b[i], and ord(s[i]) of an ASCII str
   if (__builtin_expect((uint64_t)i >= (uint64_t)s.n, 0)) {
     if (i < 0 && i + s.n >= 0) i += s.n;

@@ -410,10 +410,9 @@ def text_literal(node, v):
     return True
 
 
-def ascii_spec(node, spec):
-    if not spec.isascii():
-        raise FlintError(node, "a format spec with non-ASCII text is not in native Flint yet (it runs in CPython)")
-    return spec.replace("\\", "\\\\").replace('"', '\\"')
+def spec_lit(spec):
+    """A format spec as the inside of a C string literal (a fill character may be any character)."""
+    return cstr(spec)[5:].rsplit('", ', 1)[0]
 
 
 CODECS = {"utf-8": "", "ascii": "_ascii", "iso8859-1": "_latin1"}  # codecs.lookup() names Flint does natively
@@ -3467,7 +3466,7 @@ class Compiler:
                         (kind(self.t(v.value)) or "").startswith("obj:"):
                     raise FlintError(v, "a format spec on an object is not in Flint v0")
                 if spec:
-                    parts.append(f'fmt(_s, {x}, "{ascii_spec(v, spec)}");')
+                    parts.append(f'fmt(_s, {x}, "{spec_lit(spec)}");')
                 else:
                     parts.append(f"put(_s, {x});")
         return f"([&]() {{ std::string _s; {' '.join(parts)} return mkstr(_s); }}())"
@@ -4018,7 +4017,7 @@ class Compiler:
                 if spec and (kind(self.t(node)) or "").startswith("obj:"):
                     raise FlintError(n, "a format spec on an object is not in Flint v0")
                 self.printable(n, self.t(node))
-                parts.append(f'fmt(_s, {x}, "{ascii_spec(n, spec)}");' if spec else f"put(_s, {x});")
+                parts.append(f'fmt(_s, {x}, "{spec_lit(spec)}");' if spec else f"put(_s, {x});")
                 i = j + 1
             else:
                 j = i
