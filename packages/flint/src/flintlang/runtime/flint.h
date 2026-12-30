@@ -1819,8 +1819,8 @@ inline void load_in() {
   }
   g_in = Str(b, (i64)n);
 }
-// Text mode, as Python's: UTF-8 (anything else moves the run to CPython), and universal newlines
-// (\r\n and a lone \r read as \n).
+// Files in text mode, as Python's: UTF-8 (anything else moves the run to CPython), and universal
+// newlines (\r\n and a lone \r read as \n).
 inline Str text_of(Str raw, const char* where) {
   check_text(raw.p, raw.n, where);
   if (!memchr(raw.p, '\r', (size_t)raw.n)) return raw;
@@ -1835,7 +1835,14 @@ inline Str text_of(Str raw, const char* where) {
 inline Str g_text;
 inline i64 g_tpos = 0;
 inline bool g_text_ready = false;
-inline void text_in() { if (!g_text_ready) { load_in(); g_text = text_of(g_in, "text on stdin that is not valid UTF-8"); g_text_ready = true; } }
+// sys.stdin keeps \r as it is (its newline mode is "\n" on POSIX); lines end at \n.
+inline void text_in() {
+  if (g_text_ready) return;
+  load_in();
+  check_text(g_in.p, g_in.n, "text on stdin that is not valid UTF-8");
+  g_text = g_in;
+  g_text_ready = true;
+}
 inline Str line_at(Str buf, i64& pos) {
   i64 s = pos;
   const char* nl = (const char*)memchr(buf.p + s, '\n', (size_t)(buf.n - s));
