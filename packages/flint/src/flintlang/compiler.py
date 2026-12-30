@@ -1882,7 +1882,10 @@ class Compiler:
 
     def uni_literal(self, n):
         if self.ext:
-            raise FlintError(n, "non-ASCII text in a natively compiled function is not in hybrid mode yet (it runs in CPython)")
+            # An extension writes through Python's own streams, but its files are UTF-8: so is this Python's?
+            import locale
+            if locale.getpreferredencoding(False).lower().replace("-", "").replace("_", "") != "utf8":
+                raise FlintError(n, "non-ASCII text where Python's file encoding is not UTF-8 (it runs in CPython)")
         self.non_ascii = True
 
     def i_method(self, n, recv, k, m, args, kw):
@@ -2387,8 +2390,8 @@ class Compiler:
             out.append("")
         out.append("void flint_main() {")
         out.append(f"  g_py_minor = {PY_MINOR};")
-        if self.non_ascii:
-            out.append("  uni_enter();  // the program has non-ASCII literals")
+        if self.non_ascii:  # the program has non-ASCII literals (an extension checked its Python's encoding)
+            out.append("  g_uni = true;" if self.ext else "  uni_enter();")
         self.g_block(self.main_body, out, 1)
         out.append("}")
         out.append("")
@@ -2401,7 +2404,7 @@ class Compiler:
                     ct = self.ct(fn.ptv[p])
                     conv.append(f"{ct} a{i}{{}}; if (!from_py(PyTuple_GET_ITEM(args, {i}), a{i})) "
                                 f"return fallback(\"argument '{p}' holds a value with no exact native form "
-                                f"(non-ASCII text, mixed types, or an int past 64 bits)\");")
+                                f"(text with a lone surrogate, mixed types, or an int past 64 bits)\");")
                     call_args.append(f"a{i}")
                 call = f"f_{name}({', '.join(call_args)})"
                 if fn.returns_value and kind(fn.ret) != "none":
@@ -2410,6 +2413,7 @@ class Compiler:
                     run = f"{call}; flush_out(); Py_RETURN_NONE;"
                 out.append(f"static PyObject* w_{name}(PyObject*, PyObject* args) {{")
                 out.append(f'  if (PyTuple_GET_SIZE(args) != {len(fn.params)}) return fallback("wrong number of arguments");')
+                out.append("  g_cpgen++;  // the strings of the last call may be gone")
                 out.append("  try {")
                 out.append("    " + " ".join(conv))
                 out.append(f"    {run}")

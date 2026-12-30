@@ -69,7 +69,7 @@ def test_fallback_reports_the_real_reason(tmp_path):
                 s += x * x
             return s
     """)
-    assert m.upper_count(["A", "É"]) == 2           # first element is ASCII, so it tries native and falls back
+    assert m.upper_count(["A", "\ud800"]) == 1      # first element fits, so it tries native; a lone surrogate falls back
     assert m.square_sum([3, 2**40]) == 9 + 2**80
     how = {name: v for (mod, name, sig), v in flintlang.jit_report().items() if mod == m.__name__}
     assert "argument 'words'" in how["upper_count"]

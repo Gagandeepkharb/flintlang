@@ -4,7 +4,7 @@
 libraries, ...). Each top-level function that contains a loop is wrapped; on its first call the
 argument types are read off the actual values, and the function (plus the top-level functions it
 calls) is compiled into a CPython extension for that signature. Anything that does not fit stays in
-CPython: a function that mutates its arguments or shares mutable globals, non-ASCII strings, ints
+CPython: a function that mutates its arguments or shares mutable globals, strings with lone surrogates, ints
 beyond 64 bits (checked on every operation), or any construct Flint cannot compile.
 
   flint run app.py [args]      FLINT_REPORT=1 prints what ran natively, and why not
@@ -97,6 +97,15 @@ def _immutable(x):
     return type(x) is tuple and all(_immutable(y) for y in x)
 
 
+def _utf8(s):
+    """Native strings are UTF-8, which cannot hold a lone surrogate."""
+    try:
+        s.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def type_sig(v):
     """The Flint annotation for a runtime value, or None if it has no compiled equivalent."""
     if type(v) is Frozen:
@@ -111,7 +120,7 @@ def type_sig(v):
     if isinstance(v, float):
         return "float"
     if isinstance(v, str):
-        return "str" if v.isascii() else None
+        return "str" if v.isascii() or _utf8(v) else None
     if type(v) is bytes:
         return "bytes"
     if isinstance(v, (list, set)) and type(v) in (list, set):
@@ -134,7 +143,7 @@ def type_sig(v):
 def unsupported_value(v):
     """Why a runtime value has no native type (type_sig gave None), for the hybrid report."""
     if isinstance(v, str):
-        return "a non-ASCII str"
+        return "a str with a lone surrogate"
     if isinstance(v, int):
         return "an int beyond 64 bits"
     if v is None:

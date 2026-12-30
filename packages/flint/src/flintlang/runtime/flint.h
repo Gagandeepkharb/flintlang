@@ -301,13 +301,15 @@ inline void check_text(const char* p, i64 n, const char* where) {
 }
 
 constexpr i64 CP_SHORT = 64;  // strings up to this many bytes are scanned; longer ones are indexed once
-struct CpIdx { const char* p = nullptr; i64 n = -1, cps = 0; std::vector<i64> off; };  // off[k]: byte of code point 64k
+struct CpIdx { const char* p = nullptr; i64 n = -1, cps = 0; uint32_t gen = 0; std::vector<i64> off; };  // off[k]: byte of code point 64k
 inline CpIdx g_cpx[512];
+// In an extension, strings viewed from Python are freed after each call, so a call starts a new generation.
+inline uint32_t g_cpgen = 0;
 // A string's memory never changes once made (and is never freed), so its address and length name it.
 inline CpIdx& cp_entry(Str s) {
   uint64_t h = ((uint64_t)(uintptr_t)s.p >> 3) ^ ((uint64_t)(uintptr_t)s.p >> 13) ^ ((uint64_t)s.n * 0x9E3779B97F4A7C15ULL >> 40);
   CpIdx& e = g_cpx[h & 511];
-  if (e.p != s.p || e.n != s.n) { e.p = s.p; e.n = s.n; e.cps = u8count(s.p, s.n); e.off.clear(); }
+  if (e.p != s.p || e.n != s.n || e.gen != g_cpgen) { e.p = s.p; e.n = s.n; e.gen = g_cpgen; e.cps = u8count(s.p, s.n); e.off.clear(); }
   return e;
 }
 inline bool uni(Str s) {  // holds non-ASCII text

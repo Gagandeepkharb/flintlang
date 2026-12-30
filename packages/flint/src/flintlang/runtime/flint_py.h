@@ -96,7 +96,7 @@ inline Str py_str(const Py& p) {
   Py_ssize_t n;
   const char* c = PyUnicode_AsUTF8AndSize(s.o, &n);
   if (!c) py_fail();
-  need_ascii(c, (i64)n, "non-ASCII text from a Python library");
+  check_text(c, (i64)n, "text from a Python library that is not valid UTF-8");
   return mkstr(std::string(c, (size_t)n));
 }
 inline bool truthy(const Py& p) { int r = PyObject_IsTrue(p.o); if (r < 0) py_fail(); return r; }
@@ -185,10 +185,13 @@ inline bool from_py(PyObject* o, Num& out) {
   return true;
 }
 inline bool from_py(PyObject* o, Str& out) {
-  if (!PyUnicode_Check(o) || !PyUnicode_IS_ASCII(o)) return false;  // Flint strings are bytes; non-ASCII stays in CPython
+  if (!PyUnicode_Check(o)) return false;
   Py_ssize_t n;
   const char* c = PyUnicode_AsUTF8AndSize(o, &n);
-  out = Str(c, (i64)n);  // a view: the caller keeps the Python string alive for the call
+  if (!c) { PyErr_Clear(); return false; }  // a lone surrogate, which UTF-8 cannot hold: the call stays in CPython
+  if (PyUnicode_IS_ASCII(o)) { out = Str(c, (i64)n); return true; }  // a view: the caller keeps it alive for the call
+  if (!g_uni) { if (!utf8_env()) return false; g_uni = true; }
+  out = mkstr(std::string(c, (size_t)n));  // a copy, never freed, so its cached code point index stays right
   return true;
 }
 inline bool from_py(PyObject* o, Bytes& out) {
