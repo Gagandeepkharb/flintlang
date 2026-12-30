@@ -1085,17 +1085,37 @@ inline bool contains(Str s, Str sub) {
   if (sub.n == 0) return true;
   return memmem(s.p, (size_t)s.n, sub.p, (size_t)sub.n) != nullptr;
 }
+// CPython's `in` checks identity before ==, so a NaN is `in` a container holding that same float
+// object, though NaN != NaN. Native floats have no identity: a NaN looked for where a NaN is stored
+// could be either answer, so only CPython can say (any other NaN is never equal, and never the same).
+inline bool is_nan(double d) { return d != d; }
+template <class T> bool is_nan(const T&) { return false; }
+[[noreturn]] __attribute__((cold, noinline)) inline void nan_in() {
+  beyond_native("a NaN was looked for `in` a container holding a NaN (CPython compares identity first)");
+}
 template <class T, class U> bool contains(const List<T>& l, const U& x) {
   for (auto& y : *l.v) if ((T)y == x) return true;
+  if (is_nan(x)) for (auto& y : *l.v) if (is_nan((T)y)) nan_in();
   return false;
 }
 template <class... Ts, class U> bool contains(const std::tuple<Ts...>& t, const U& x) {
-  return std::apply([&](const auto&... y) { return ((y == x) || ...); }, t);
+  if (std::apply([&](const auto&... y) { return ((y == x) || ...); }, t)) return true;
+  if (is_nan(x) && std::apply([&](const auto&... y) { return (is_nan(y) || ...); }, t)) nan_in();
+  return false;
 }
-template <class K, class V, class U> bool contains(const Dict<K, V>& d, const U& x) { return d.has(x); }
-template <class T, class U> bool contains(const Set<T>& s, const U& x) { return s.has(x); }
+template <class K, class V, class U> bool contains(const Dict<K, V>& d, const U& x) {
+  if (d.has(x)) return true;
+  if (is_nan(x)) d.each([&](const K& k, auto&) { if (is_nan(k)) nan_in(); });
+  return false;
+}
+template <class T, class U> bool contains(const Set<T>& s, const U& x) {
+  if (s.has(x)) return true;
+  if (is_nan(x)) s.each([&](const T& k) { if (is_nan(k)) nan_in(); });
+  return false;
+}
 template <class T, class U> bool contains(const Deque<T>& q, const U& x) {
   for (size_t i = q.d->head; i < q.d->v.size(); i++) if ((T)q.d->v[i] == x) return true;
+  if (is_nan(x)) for (size_t i = q.d->head; i < q.d->v.size(); i++) if (is_nan((T)q.d->v[i])) nan_in();
   return false;
 }
 
@@ -1351,6 +1371,7 @@ struct Num {
   explicit operator double() const { return f(); }
 };
 inline bool truthy(Num x) { return x.t == 2 ? x.d != 0 : x.i != 0; }
+inline bool is_nan(Num x) { return x.t == 2 && x.d != x.d; }
 inline bool n_fl(Num a, Num b) { return (a.t | b.t) & 2; }  // a float is involved: the result is a float
 inline Num n_add(Num a, Num b) { return n_fl(a, b) ? Num(a.f() + b.f()) : Num(ck_add(a.i, b.i)); }
 inline Num n_sub(Num a, Num b) { return n_fl(a, b) ? Num(a.f() - b.f()) : Num(ck_sub(a.i, b.i)); }

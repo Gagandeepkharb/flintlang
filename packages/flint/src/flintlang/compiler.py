@@ -3415,9 +3415,9 @@ class Compiler:
                 lo, hi = ("0", args[0]) if len(args) == 1 else (args[0], args[1])
                 code = f"([&]() {{ i64 _v = {a}; return _v >= {lo} && _v < {hi}; }}())"
             elif kind(self.t(r)) == "tuple":
-                # C++ == matches Python's only within ints and bools, or within strs (a float NaN is
-                # `in` a tuple holding that same object, by identity).
-                group = {"int": "int", "bool": "int", "str": "str"}
+                # C++ == matches Python's within ints and bools, within floats (contains() sends a NaN
+                # that meets a NaN to CPython, which compares identity first) and within strs.
+                group = {"int": "int", "bool": "int", "float": "float", "str": "str"}
                 kinds = {group.get(kind(x)) for x in find(self.t(r)).t.a} | {group.get(kind(self.t(l)))}
                 if None in kinds or len(kinds) > 1:
                     raise FlintError(l, f"`in` of a {show(self.t(l))} in a {show(self.t(r))} is not in Flint v0")
