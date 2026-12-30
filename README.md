@@ -234,6 +234,8 @@ against rouge-score's (`make bench-rouge`). Install with `pip install rouge-flin
 
 ## Honest limits
 
+- **On programs agents write unprompted, 9% compile whole today.** The [scoreboard](adoption/SCOREBOARD.md)
+  measures 57 of them and ranks what keeps the rest in CPython; `make scoreboard` re-measures it.
 - **macOS and Linux.** CI runs the full test suite on macOS with clang++ and on Ubuntu with both
   clang++ and g++. Windows is untested.
 - **The compiled subset is still small.** Plain classes, `@dataclass`, `__repr__`/`__str__`/`__lt__`,
