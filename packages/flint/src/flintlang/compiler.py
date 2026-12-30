@@ -4023,10 +4023,23 @@ class Compiler:
         raise FlintError(n, f".{m}() cannot be compiled")
 
     def g_format(self, n, args, kw):
+        try:
+            return self.g_format_fields(n, args, kw)
+        finally:
+            for node in list(args) + list(kw.values()):
+                self.held.pop(id(node), None)
+
+    def g_format_fields(self, n, args, kw):
         f = n.func.value
         if not isinstance(f, ast.Constant) or not isinstance(f.value, str):
             raise FlintError(n, "str.format needs a literal format string in Flint v0", "use an f-string")
         s, parts, auto = f.value, [], 0
+        # Python evaluates every argument once, in order, before formatting: a field may use one twice, or never.
+        pre = []
+        for node in list(args) + list(kw.values()):
+            v = self.fresh("_f")
+            pre.append(f"auto {v} = {self.g(node)};")
+            self.held[id(node)] = v
         i = 0
         while i < len(s):
             ch = s[i]
@@ -4059,7 +4072,7 @@ class Compiler:
                     j += 1
                 parts.append(f"put(_s, {cstr(s[i:j])});")
                 i = j
-        return f"([&]() {{ std::string _s; {' '.join(parts)} return mkstr(_s); }}())"
+        return f"([&]() {{ {' '.join(pre)} std::string _s; {' '.join(parts)} return mkstr(_s); }}())"
 
 
 def arg_list(tv):
