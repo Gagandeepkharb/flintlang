@@ -53,6 +53,10 @@ def generate():
     for c in range(0x110000):
         r = blank if 0xD800 <= c <= 0xDFFF else record(c, ext, ext_at)
         per.append(recs.setdefault(r, len(recs)))
+    # lead bytes of the non-ASCII code points that are spaces or line breaks (flags 16 and 8192)
+    flags = [r[0] for r in recs]
+    wslead = {chr(c).encode()[0] for c in range(0x80, 0x110000)
+              if not 0xD800 <= c <= 0xDFFF and flags[per[c]] & (16 | 8192)}
     blocks, s1 = {}, []
     for b in range(0, 0x110000, BLOCK):
         s1.append(blocks.setdefault(tuple(per[b:b + BLOCK]), len(blocks)))
@@ -65,7 +69,8 @@ def generate():
            f"const uint16_t u_s1[{len(s1)}] = {{\n{rows(s1)}}};",
            f"const uint16_t u_s2[{len(s2)}] = {{\n{rows(s2)}}};",
            f"const URec u_rec[{len(recs)}] = {{\n" + ",\n".join("{%d,%d,%d,%d,%d}" % r for r in recs) + "};",
-           f"const uint32_t u_ext[{max(1, len(ext))}] = {{\n{rows(ext or [0])}}};", ""]
+           f"const uint32_t u_ext[{max(1, len(ext))}] = {{\n{rows(ext or [0])}}};",
+           f"const bool u_wslead[256] = {{\n{rows([int(b in wslead) for b in range(256)])}}};", ""]
     return "\n".join(out)
 
 

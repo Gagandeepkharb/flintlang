@@ -355,6 +355,7 @@ extern const uint16_t u_s1[];
 extern const uint16_t u_s2[];
 extern const URec u_rec[];
 extern const uint32_t u_ext[];
+extern const bool u_wslead[256];
 enum : uint16_t {
   U_ALPHA = 1, U_DECIMAL = 2, U_DIGIT = 4, U_NUMERIC = 8, U_SPACE = 16, U_PRINT = 32, U_LOWER = 64, U_UPPER = 128,
   U_TITLE = 256, U_CASED = 512, U_IGNORABLE = 1024, U_XID_START = 2048, U_XID_CONTINUE = 4096, U_LINEBREAK = 8192
@@ -2403,12 +2404,6 @@ STR_SAME(partition) STR_SAME(rpartition) STR_SAME(removeprefix) STR_SAME(removes
 STR_SAME(isascii)
 // Case mapping and the is*() predicates on non-ASCII text, step for step as CPython's unicodeobject.c,
 // with its full mappings (ß upper is SS, ﬁ upper is FI) and the final-sigma rule of lower().
-inline std::vector<uint32_t> u_cps(Str s) {
-  std::vector<uint32_t> r;
-  r.reserve((size_t)s.n);
-  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) r.push_back(u8cp(s.p + i));
-  return r;
-}
 enum { M_UP, M_LO, M_TI, M_FO };
 inline void u_map(std::string& o, uint32_t c, int which) {
   const URec& r = urec(c);
@@ -2431,9 +2426,11 @@ inline void u_lower1(std::string& o, const std::vector<uint32_t>& c, size_t i) {
   else u_map(o, c[i], M_LO);
 }
 template <class F> Str u_remap(Str s, F f) {
-  std::vector<uint32_t> c = u_cps(s);
-  std::string o;
-  o.reserve((size_t)s.n + 8);
+  static std::vector<uint32_t> c;  // reused: a Flint program is single-threaded, and f never remaps
+  static std::string o;
+  c.clear();
+  o.clear();
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) c.push_back(u8cp(s.p + i));
   for (size_t i = 0; i < c.size(); i++) f(o, c, i);
   return mkstr(o);
 }
@@ -2482,19 +2479,22 @@ inline bool s_isidentifier(Str s) {
 inline bool s_islower(Str s) {
   if (!uni(s)) return a_islower(s);
   bool cased = false;
-  for (uint32_t c : u_cps(s)) { if (uflag(c, U_UPPER | U_TITLE)) return false; cased = cased || uflag(c, U_LOWER); }
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) {
+    uint32_t c = u8cp(s.p + i); if (uflag(c, U_UPPER | U_TITLE)) return false; cased = cased || uflag(c, U_LOWER); }
   return cased;
 }
 inline bool s_isupper(Str s) {
   if (!uni(s)) return a_isupper(s);
   bool cased = false;
-  for (uint32_t c : u_cps(s)) { if (uflag(c, U_LOWER | U_TITLE)) return false; cased = cased || uflag(c, U_UPPER); }
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) {
+    uint32_t c = u8cp(s.p + i); if (uflag(c, U_LOWER | U_TITLE)) return false; cased = cased || uflag(c, U_UPPER); }
   return cased;
 }
 inline bool s_istitle(Str s) {
   if (!uni(s)) return a_istitle(s);
   bool cased = false, prev = false;
-  for (uint32_t c : u_cps(s)) {
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) {
+    uint32_t c = u8cp(s.p + i);
     if (uflag(c, U_UPPER | U_TITLE)) { if (prev) return false; prev = cased = true; }
     else if (uflag(c, U_LOWER)) { if (!prev) return false; prev = cased = true; }
     else prev = false;
@@ -2503,8 +2503,15 @@ inline bool s_istitle(Str s) {
 }
 // Whitespace and line breaks, as str.split(), strip() and splitlines() see them: ASCII ones by the
 // table above, others (U+00A0, U+3000, U+2028, ...) by CPython's Unicode tables.
-inline bool ws_at(const char* p) { return (unsigned char)*p < 0x80 ? isws(*p) : uflag(u8cp(p), U_SPACE); }
-inline bool lb_at(const char* p) { return (unsigned char)*p < 0x80 ? a_is_linebreak(*p) : uflag(u8cp(p), U_LINEBREAK); }
+// (u_wslead: the lead bytes of every non-ASCII space or line break, so most letters skip the table.)
+inline bool ws_at(const char* p) {
+  unsigned char b = (unsigned char)*p;
+  return b < 0x80 ? isws(*p) : u_wslead[b] && uflag(u8cp(p), U_SPACE);
+}
+inline bool lb_at(const char* p) {
+  unsigned char b = (unsigned char)*p;
+  return b < 0x80 ? a_is_linebreak(*p) : u_wslead[b] && uflag(u8cp(p), U_LINEBREAK);
+}
 inline i64 u8prev(const char* p, i64 i) { do i--; while (i > 0 && ((unsigned char)p[i] & 0xC0) == 0x80); return i; }
 inline List<Str> u_split_ws(Str s, i64 maxsplit) {  // CPython's split_whitespace, a code point at a time
   List<Str> r;
@@ -2561,7 +2568,12 @@ inline List<Str> s_splitlines(Str s, bool keepends = false) {
 }
 // strip(): whitespace; strip(chars): any of chars' code points (one is in chars when its UTF-8 bytes are,
 // as a valid UTF-8 sequence only occurs in valid UTF-8 at a code point).
-inline bool in_chars(const char* p, Str chars) { return memmem(chars.p, (size_t)chars.n, p, (size_t)u8w(*p)) != nullptr; }
+inline bool in_chars(const char* p, Str chars) {
+  int w = u8w(*p);
+  if (w == 1) return memchr(chars.p, *p, (size_t)chars.n) != nullptr;
+  for (i64 i = 0; i + w <= chars.n; i++) if (chars.p[i] == p[0] && !memcmp(chars.p + i, p, (size_t)w)) return true;
+  return false;
+}
 inline i64 u_lead(Str s, const Str* chars) {
   i64 a = 0;
   while (a < s.n && (chars ? in_chars(s.p + a, *chars) : ws_at(s.p + a))) a += u8w(s.p[a]);
