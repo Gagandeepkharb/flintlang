@@ -2021,13 +2021,13 @@ inline List<Str> a_rsplit(Str s, Str sep, i64 maxsplit = -1) {
   return r;
 }
 // Line boundaries among ASCII: \n, \r, \r\n, \v, \f, \x1c, \x1d, \x1e.
-inline bool is_linebreak(char c) { return c == '\n' || c == '\r' || c == 11 || c == 12 || c == 0x1c || c == 0x1d || c == 0x1e; }
+inline bool a_is_linebreak(char c) { return c == '\n' || c == '\r' || c == 11 || c == 12 || c == 0x1c || c == 0x1d || c == 0x1e; }
 inline List<Str> a_splitlines(Str s, bool keepends = false) {
   List<Str> r;
   i64 i = 0;
   while (i < s.n) {
     i64 j = i;
-    while (j < s.n && !is_linebreak(s.p[j])) j++;
+    while (j < s.n && !a_is_linebreak(s.p[j])) j++;
     i64 eol = j;
     if (j < s.n) j += (s.p[j] == '\r' && j + 1 < s.n && s.p[j + 1] == '\n') ? 2 : 1;
     r.v->push_back(Str(s.p + i, (keepends ? j : eol) - i));
@@ -2384,36 +2384,167 @@ inline Str a_zfill(Str s, i64 w) {
     return a_##m(s, std::forward<A>(a)...); }
 STR_SAME(partition) STR_SAME(rpartition) STR_SAME(removeprefix) STR_SAME(removesuffix) STR_SAME(join)
 STR_SAME(isascii)
-STR_ASCII(split_ws) STR_ASCII(splitlines) STR_ASCII(strip) STR_ASCII(lstrip) STR_ASCII(rstrip)
 STR_ASCII(lower) STR_ASCII(upper) STR_ASCII(capitalize) STR_ASCII(title) STR_ASCII(swapcase) STR_ASCII(casefold)
 STR_ASCII(isalpha) STR_ASCII(isdigit) STR_ASCII(isalnum) STR_ASCII(isspace) STR_ASCII(islower) STR_ASCII(isupper)
 STR_ASCII(istitle) STR_ASCII(isnumeric) STR_ASCII(isdecimal) STR_ASCII(isidentifier) STR_ASCII(isprintable)
-STR_ASCII(find) STR_ASCII(rfind) STR_ASCII(index) STR_ASCII(rindex) STR_ASCII(expandtabs)
 STR_ASCII(zfill)
-inline List<Str> s_split(Str s) { if (uni(s)) beyond_native("str.split() of non-ASCII text"); return a_split(s); }
+// Whitespace and line breaks, as str.split(), strip() and splitlines() see them: ASCII ones by the
+// table above, others (U+00A0, U+3000, U+2028, ...) by CPython's Unicode tables.
+inline bool ws_at(const char* p) { return (unsigned char)*p < 0x80 ? isws(*p) : uflag(u8cp(p), U_SPACE); }
+inline bool lb_at(const char* p) { return (unsigned char)*p < 0x80 ? a_is_linebreak(*p) : uflag(u8cp(p), U_LINEBREAK); }
+inline i64 u8prev(const char* p, i64 i) { do i--; while (i > 0 && ((unsigned char)p[i] & 0xC0) == 0x80); return i; }
+inline List<Str> u_split_ws(Str s, i64 maxsplit) {  // CPython's split_whitespace, a code point at a time
+  List<Str> r;
+  i64 i = 0, n = s.n;
+  while (maxsplit != 0) {
+    while (i < n && ws_at(s.p + i)) i += u8w(s.p[i]);
+    if (i >= n) return r;
+    i64 j = i;
+    while (i < n && !ws_at(s.p + i)) i += u8w(s.p[i]);
+    r.v->push_back(Str(s.p + j, i - j));
+    if (maxsplit > 0) maxsplit--;
+  }
+  while (i < n && ws_at(s.p + i)) i += u8w(s.p[i]);
+  if (i < n) r.v->push_back(Str(s.p + i, n - i));
+  return r;
+}
+inline List<Str> u_rsplit_ws(Str s, i64 maxsplit) {
+  List<Str> r;
+  i64 e = s.n;
+  while (maxsplit != 0) {
+    while (e > 0 && ws_at(s.p + u8prev(s.p, e))) e = u8prev(s.p, e);
+    if (e <= 0) break;
+    i64 q = e;
+    while (q > 0 && !ws_at(s.p + u8prev(s.p, q))) q = u8prev(s.p, q);
+    r.v->push_back(Str(s.p + q, e - q));
+    e = q;
+    if (maxsplit > 0) maxsplit--;
+  }
+  if (maxsplit == 0) {
+    while (e > 0 && ws_at(s.p + u8prev(s.p, e))) e = u8prev(s.p, e);
+    if (e > 0) r.v->push_back(Str(s.p, e));
+  }
+  std::reverse(r.v->begin(), r.v->end());
+  return r;
+}
+inline List<Str> s_split(Str s) { return uni(s) ? u_split_ws(s, -1) : a_split(s); }
+inline List<Str> s_split_ws(Str s, i64 maxsplit) { return uni(s) ? u_split_ws(s, maxsplit) : a_split_ws(s, maxsplit); }
 inline List<Str> s_split(Str s, Str sep, i64 maxsplit = -1) { return a_split(s, sep, maxsplit); }
-inline List<Str> s_rsplit(Str s, i64 maxsplit = -1) { if (uni(s)) beyond_native("str.rsplit() of non-ASCII text"); return a_rsplit(s, maxsplit); }
+inline List<Str> s_rsplit(Str s, i64 maxsplit = -1) { return uni(s) ? u_rsplit_ws(s, maxsplit) : a_rsplit(s, maxsplit); }
 inline List<Str> s_rsplit(Str s, Str sep, i64 maxsplit = -1) { return a_rsplit(s, sep, maxsplit); }
+inline List<Str> s_splitlines(Str s, bool keepends = false) {
+  if (!uni(s)) return a_splitlines(s, keepends);
+  List<Str> r;
+  i64 i = 0;
+  while (i < s.n) {
+    i64 j = i;
+    while (j < s.n && !lb_at(s.p + j)) j += u8w(s.p[j]);
+    i64 eol = j;
+    if (j < s.n) j += (s.p[j] == '\r' && j + 1 < s.n && s.p[j + 1] == '\n') ? 2 : u8w(s.p[j]);
+    r.v->push_back(Str(s.p + i, (keepends ? j : eol) - i));
+    i = j;
+  }
+  return r;
+}
+// strip(): whitespace; strip(chars): any of chars' code points (one is in chars when its UTF-8 bytes are,
+// as a valid UTF-8 sequence only occurs in valid UTF-8 at a code point).
+inline bool in_chars(const char* p, Str chars) { return memmem(chars.p, (size_t)chars.n, p, (size_t)u8w(*p)) != nullptr; }
+inline i64 u_lead(Str s, const Str* chars) {
+  i64 a = 0;
+  while (a < s.n && (chars ? in_chars(s.p + a, *chars) : ws_at(s.p + a))) a += u8w(s.p[a]);
+  return a;
+}
+inline i64 u_trail(Str s, i64 a, const Str* chars) {
+  i64 b = s.n;
+  while (b > a) { i64 q = u8prev(s.p, b); if (!(chars ? in_chars(s.p + q, *chars) : ws_at(s.p + q))) break; b = q; }
+  return b;
+}
+inline Str s_strip(Str s) { if (!uni(s)) return a_strip(s); i64 a = u_lead(s, nullptr); return Str(s.p + a, u_trail(s, a, nullptr) - a); }
+inline Str s_lstrip(Str s) { if (!uni(s)) return a_lstrip(s); i64 a = u_lead(s, nullptr); return Str(s.p + a, s.n - a); }
+inline Str s_rstrip(Str s) { if (!uni(s)) return a_rstrip(s); return Str(s.p, u_trail(s, 0, nullptr)); }
+inline Str s_strip(Str s, Str c) { if (!uni(s)) return a_strip(s, c); i64 a = u_lead(s, &c); return Str(s.p + a, u_trail(s, a, &c) - a); }
+inline Str s_lstrip(Str s, Str c) { if (!uni(s)) return a_lstrip(s, c); i64 a = u_lead(s, &c); return Str(s.p + a, s.n - a); }
+inline Str s_rstrip(Str s, Str c) { if (!uni(s)) return a_rstrip(s, c); return Str(s.p, u_trail(s, 0, &c)); }
+// find and friends: the byte search is the same; positions and bounds count code points.
+inline i64 s_find(Str s, Str sub) { i64 r = a_find(s, sub); return r > 0 && uni(s) ? cp_of(s, r) : r; }
+inline i64 s_rfind(Str s, Str sub) { i64 r = a_rfind(s, sub); return r > 0 && uni(s) ? cp_of(s, r) : r; }
+// The code point bounds [a, b) of s, as CPython's ADJUST_INDICES, and their bytes; false if empty past the end.
+inline bool u_range(Str s, Str sub, i64& a, i64& b, i64& ba, i64& bb) {
+  i64 n = cp_len(s);
+  if (!sub.n && a > n) return false;
+  a_bounds(n, a, b);
+  if (a > b) return false;
+  ba = cp_off(s, a);
+  bb = cp_off(s, b);
+  return true;
+}
+inline i64 s_find(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+  if (!uni(s)) return a_find(s, sub, a, b);
+  i64 ba, bb;
+  if (!u_range(s, sub, a, b, ba, bb)) return -1;
+  i64 r = a_find(Str(s.p + ba, bb - ba), sub);
+  return r < 0 ? -1 : cp_of(s, ba + r);
+}
+inline i64 s_rfind(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+  if (!uni(s)) return a_rfind(s, sub, a, b);
+  i64 ba, bb;
+  if (!u_range(s, sub, a, b, ba, bb)) return -1;
+  i64 r = a_rfind(Str(s.p + ba, bb - ba), sub);
+  return r < 0 ? -1 : cp_of(s, ba + r);
+}
+inline i64 s_count(Str s, Str sub) { return sub.n ? a_count(s, sub) : cp_len(s) + 1; }
+inline i64 s_count(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+  if (!uni(s)) return a_count(s, sub, a, b);
+  i64 ba, bb;
+  if (!u_range(s, sub, a, b, ba, bb)) return 0;
+  return sub.n ? a_count(Str(s.p + ba, bb - ba), sub) : b - a + 1;
+}
+template <class... A> i64 s_index(Str s, Str sub, A... a) { i64 r = s_find(s, sub, a...); if (r < 0) die("ValueError", "substring not found"); return r; }
+template <class... A> i64 s_rindex(Str s, Str sub, A... a) { i64 r = s_rfind(s, sub, a...); if (r < 0) die("ValueError", "substring not found"); return r; }
+inline bool s_tailmatch(Str s, Str p, i64 a, i64 b, bool tail) {
+  if (!uni(s)) return a_tailmatch(s, p, a, b, tail);
+  i64 n = cp_len(s);
+  if (b > n) b = n; else if (b < 0) { b += n; if (b < 0) b = 0; }
+  if (a < 0) { a += n; if (a < 0) a = 0; }
+  if (b - cp_len(p) < a) return false;
+  if (!p.n) return true;
+  i64 ba = cp_off(s, a), bb = cp_off(s, b);
+  return bb - ba >= p.n && memcmp(s.p + (tail ? bb - p.n : ba), p.p, (size_t)p.n) == 0;
+}
 inline bool s_startswith(Str s, Str p) { return a_startswith(s, p); }
 inline bool s_endswith(Str s, Str p) { return a_endswith(s, p); }
-template <class P, class... A> bool s_startswith(Str s, const P& p, i64 a, A... b) {
-  if (uni(s)) beyond_native("str.startswith() with bounds on non-ASCII text");
-  return a_startswith(s, p, a, b...);
+inline bool s_startswith(Str s, Str p, i64 a, i64 b = INT64_MAX) { return s_tailmatch(s, p, a, b, false); }
+inline bool s_endswith(Str s, Str p, i64 a, i64 b = INT64_MAX) { return s_tailmatch(s, p, a, b, true); }
+template <class... Ts> bool s_startswith(Str s, const std::tuple<Ts...>& t, i64 a = 0, i64 b = INT64_MAX) {
+  return std::apply([&](const auto&... p) { return (s_tailmatch(s, p, a, b, false) || ...); }, t);
 }
-template <class P, class... A> bool s_endswith(Str s, const P& p, i64 a, A... b) {
-  if (uni(s)) beyond_native("str.endswith() with bounds on non-ASCII text");
-  return a_endswith(s, p, a, b...);
-}
-template <class... Ts> bool s_startswith(Str s, const std::tuple<Ts...>& t) { return a_startswith(s, t); }
-template <class... Ts> bool s_endswith(Str s, const std::tuple<Ts...>& t) { return a_endswith(s, t); }
-inline i64 s_count(Str s, Str sub) { return sub.n ? a_count(s, sub) : cp_len(s) + 1; }
-template <class... A> i64 s_count(Str s, Str sub, i64 a, A... b) {
-  if (uni(s)) beyond_native("str.count() with bounds on non-ASCII text");
-  return a_count(s, sub, a, b...);
+template <class... Ts> bool s_endswith(Str s, const std::tuple<Ts...>& t, i64 a = 0, i64 b = INT64_MAX) {
+  return std::apply([&](const auto&... p) { return (s_tailmatch(s, p, a, b, true) || ...); }, t);
 }
 inline Str s_replace(Str s, Str a, Str b, i64 count = -1) {
-  if (!a.n && uni(s)) beyond_native("str.replace('', ...) of non-ASCII text");
-  return a_replace(s, a, b, count);
+  if (a.n || !uni(s)) return a_replace(s, a, b, count);
+  std::string o;  // b before every character and at the end, up to count times
+  i64 i = 0;
+  for (; i <= s.n && count != 0; count--) {
+    o.append(b.p, (size_t)b.n);
+    if (i == s.n) { i++; break; }
+    int w = u8w(s.p[i]);
+    o.append(s.p + i, (size_t)w);
+    i += w;
+  }
+  if (i < s.n) o.append(s.p + i, (size_t)(s.n - i));
+  return mkstr(o);
+}
+inline Str s_expandtabs(Str s, i64 tab = 8) {
+  if (!uni(s)) return a_expandtabs(s, tab);
+  std::string o;
+  i64 col = 0;
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) {
+    char c = s.p[i];
+    if (c == '\t') { if (tab > 0) { i64 k = tab - col % tab; o.append((size_t)k, ' '); col += k; } }
+    else { o.append(s.p + i, (size_t)u8w(c)); col = (c == '\n' || c == '\r') ? 0 : col + 1; }
+  }
+  return mkstr(o);
 }
 inline Str s_ljust(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.ljust() of non-ASCII text"); return a_ljust(s, w, f); }
 inline Str s_rjust(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.rjust() of non-ASCII text"); return a_rjust(s, w, f); }
