@@ -3,7 +3,8 @@
 A first line `# args: ...` gives its command-line arguments, and a file next to it with the same name
 ending in `.in` is fed to it on stdin. Programs run in a fresh temporary directory, so they may write files. A program that compiles as a whole runs natively; anything else runs in hybrid mode. Both must agree with Python.
 A line `# flint: native` in the leading comments also requires the program to compile as a whole, so a
-test of the native compiler cannot pass by quietly running in hybrid mode.
+test of the native compiler cannot pass by quietly running in hybrid mode; `# flint: no-rerun` also
+requires the native binary itself to print CPython's output, without starting over in CPython.
 """
 import glob
 import os
@@ -42,3 +43,7 @@ def test_matches_cpython(path, tmp_path):
                          timeout=300, cwd=tmp_path)
     assert got.returncode == 0, got.stderr
     assert got.stdout == want.stdout
+    if "# flint: no-rerun" in head:
+        alone = subprocess.run([str(tmp_path / "prog")] + args, input=data, capture_output=True, timeout=120, cwd=tmp_path)
+        assert alone.returncode == 0, alone.stderr
+        assert alone.stdout == want.stdout

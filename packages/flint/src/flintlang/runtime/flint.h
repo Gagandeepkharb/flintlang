@@ -220,6 +220,148 @@ struct CharTab { char t[256]; constexpr CharTab() : t() { for (int i = 0; i < 25
 inline constexpr CharTab g_ct{};
 inline Str ch1(unsigned char c) { return Str(g_ct.t + c, 1); }
 
+// ---------- text is UTF-8
+// Every Str holds valid UTF-8 without surrogates (text is checked where it enters: input, files, argv,
+// decode, chr), so comparing bytes orders strings by code point as Python does, and ==, hashing, `in`,
+// split(sep), replace and join work on bytes unchanged. What counts characters (len, indexing,
+// slicing, find's positions, widths) counts code points. A program that has never held non-ASCII
+// text (g_uni false) takes the byte path everywhere; otherwise an ASCII string still does, after a
+// check that is cached for long strings together with an index of where every 64th code point starts.
+
+inline bool g_uni = false;  // some str may hold non-ASCII text
+inline bool all_ascii(const char* p, i64 n) {
+  i64 i = 0;
+  uint64_t acc = 0;
+  for (; i + 8 <= n; i += 8) { uint64_t w; memcpy(&w, p + i, 8); acc |= w; }
+  for (; i < n; i++) acc |= (unsigned char)p[i];
+  return (acc & 0x8080808080808080ULL) == 0;
+}
+inline int u8w(char lead) { unsigned char b = (unsigned char)lead; return b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4; }
+inline uint32_t u8cp(const char* s) {  // the code point starting at s
+  const unsigned char* q = (const unsigned char*)s;
+  if (q[0] < 0x80) return q[0];
+  if (q[0] < 0xE0) return ((uint32_t)(q[0] & 31) << 6) | (q[1] & 63);
+  if (q[0] < 0xF0) return ((uint32_t)(q[0] & 15) << 12) | ((uint32_t)(q[1] & 63) << 6) | (q[2] & 63);
+  return ((uint32_t)(q[0] & 7) << 18) | ((uint32_t)(q[1] & 63) << 12) | ((uint32_t)(q[2] & 63) << 6) | (q[3] & 63);
+}
+inline int u8enc(uint32_t c, char* o) {
+  if (c < 0x80) { o[0] = (char)c; return 1; }
+  if (c < 0x800) { o[0] = (char)(0xC0 | (c >> 6)); o[1] = (char)(0x80 | (c & 63)); return 2; }
+  if (c < 0x10000) { o[0] = (char)(0xE0 | (c >> 12)); o[1] = (char)(0x80 | ((c >> 6) & 63)); o[2] = (char)(0x80 | (c & 63)); return 3; }
+  o[0] = (char)(0xF0 | (c >> 18)); o[1] = (char)(0x80 | ((c >> 12) & 63)); o[2] = (char)(0x80 | ((c >> 6) & 63)); o[3] = (char)(0x80 | (c & 63));
+  return 4;
+}
+inline void u8put(std::string& o, uint32_t c) { char b[4]; o.append(b, (size_t)u8enc(c, b)); }
+// Where p[0..n) stops being what Python's strict UTF-8 decoder accepts (no overlong forms, no
+// surrogates, nothing past U+10FFFF), or -1 if it is all valid.
+inline i64 u8bad(const char* p, i64 n) {
+  const unsigned char* s = (const unsigned char*)p;
+  i64 i = 0;
+  while (i < n) {
+    if (i + 8 <= n) { uint64_t w; memcpy(&w, s + i, 8); if (!(w & 0x8080808080808080ULL)) { i += 8; continue; } }
+    unsigned c = s[i];
+    if (c < 0x80) { i++; continue; }
+    int w;
+    unsigned lo = 0x80, hi = 0xBF;
+    if (c >= 0xC2 && c <= 0xDF) w = 2;
+    else if (c >= 0xE0 && c <= 0xEF) { w = 3; if (c == 0xE0) lo = 0xA0; if (c == 0xED) hi = 0x9F; }
+    else if (c >= 0xF0 && c <= 0xF4) { w = 4; if (c == 0xF0) lo = 0x90; if (c == 0xF4) hi = 0x8F; }
+    else return i;
+    if (i + w > n || s[i + 1] < lo || s[i + 1] > hi) return i;
+    for (int k = 2; k < w; k++) if ((s[i + k] & 0xC0) != 0x80) return i;
+    i += w;
+  }
+  return -1;
+}
+inline i64 u8count(const char* p, i64 n) {  // code points: the bytes that are not continuation bytes (10xxxxxx)
+  i64 cont = 0, i = 0;
+  for (; i + 8 <= n; i += 8) {
+    uint64_t w;
+    memcpy(&w, p + i, 8);
+    cont += __builtin_popcountll((w >> 7) & ~(w >> 6) & 0x0101010101010101ULL);
+  }
+  for (; i < n; i++) cont += ((unsigned char)p[i] & 0xC0) == 0x80;
+  return n - cont;
+}
+// Python's I/O and file encodings are UTF-8 unless the environment says otherwise (PYTHONIOENCODING, a
+// non-UTF-8 locale); then non-ASCII text would be encoded differently, so it is CPython's to handle.
+bool utf8_env();
+// Non-ASCII text is entering the program (input, a literal, chr(), decode).
+inline void uni_enter() {
+  if (g_uni) return;
+  if (!utf8_env()) beyond_native("non-ASCII text where Python's I/O encoding is not UTF-8");
+  g_uni = true;
+}
+// Valid UTF-8 text from outside: non-ASCII turns on the code-point paths, anything invalid is CPython's
+// (a UnicodeDecodeError there, or surrogate escapes).
+inline void check_text(const char* p, i64 n, const char* where) {
+  if (all_ascii(p, n)) return;
+  if (u8bad(p, n) >= 0) beyond_native(where);
+  uni_enter();
+}
+
+constexpr i64 CP_SHORT = 64;  // strings up to this many bytes are scanned; longer ones are indexed once
+struct CpIdx { const char* p = nullptr; i64 n = -1, cps = 0; std::vector<i64> off; };  // off[k]: byte of code point 64k
+inline CpIdx g_cpx[512];
+// A string's memory never changes once made (and is never freed), so its address and length name it.
+inline CpIdx& cp_entry(Str s) {
+  uint64_t h = ((uint64_t)(uintptr_t)s.p >> 3) ^ ((uint64_t)(uintptr_t)s.p >> 13) ^ ((uint64_t)s.n * 0x9E3779B97F4A7C15ULL >> 40);
+  CpIdx& e = g_cpx[h & 511];
+  if (e.p != s.p || e.n != s.n) { e.p = s.p; e.n = s.n; e.cps = u8count(s.p, s.n); e.off.clear(); }
+  return e;
+}
+inline bool uni(Str s) {  // holds non-ASCII text
+  if (!g_uni) return false;
+  if (s.n <= CP_SHORT) return !all_ascii(s.p, s.n);
+  return cp_entry(s).cps != s.n;
+}
+inline i64 cp_len(Str s) {
+  if (!g_uni) return s.n;
+  if (s.n <= CP_SHORT) return u8count(s.p, s.n);
+  return cp_entry(s).cps;
+}
+inline void cp_build(CpIdx& e) {
+  if (!e.off.empty()) return;
+  e.off.reserve((size_t)(e.cps / 64 + 1));
+  for (i64 j = 0, k = 0; j < e.n; k++) { if (!(k & 63)) e.off.push_back(j); j += u8w(e.p[j]); }
+}
+// The byte where code point i starts (i from 0 to the length; the length gives s.n).
+inline i64 cp_off(Str s, i64 i) {
+  i64 b = 0;
+  if (s.n > CP_SHORT) {
+    CpIdx& e = cp_entry(s);
+    if (e.cps == s.n) return i;
+    if (i >= e.cps) return s.n;
+    cp_build(e);
+    b = e.off[(size_t)(i >> 6)];
+    i &= 63;
+  }
+  for (; i > 0 && b < s.n; i--) b += u8w(s.p[b]);
+  return b;
+}
+// The code point index of byte b, which starts a code point (or is s.n).
+inline i64 cp_of(Str s, i64 b) {
+  if (s.n <= CP_SHORT || b <= CP_SHORT) return u8count(s.p, b);
+  CpIdx& e = cp_entry(s);
+  if (e.cps == s.n) return b;
+  cp_build(e);
+  size_t k = (size_t)(std::upper_bound(e.off.begin(), e.off.end(), b) - e.off.begin()) - 1;
+  return (i64)k * 64 + u8count(s.p + e.off[k], b - e.off[k]);
+}
+
+// What CPython knows about each code point, generated from the running Python (flintlang/unidata.py).
+struct URec { uint16_t f; int32_t up, lo, ti, fo; };
+extern const uint16_t u_s1[];
+extern const uint16_t u_s2[];
+extern const URec u_rec[];
+extern const uint32_t u_ext[];
+enum : uint16_t {
+  U_ALPHA = 1, U_DECIMAL = 2, U_DIGIT = 4, U_NUMERIC = 8, U_SPACE = 16, U_PRINT = 32, U_LOWER = 64, U_UPPER = 128,
+  U_TITLE = 256, U_CASED = 512, U_IGNORABLE = 1024, U_XID_START = 2048, U_XID_CONTINUE = 4096, U_LINEBREAK = 8192
+};
+inline const URec& urec(uint32_t c) { return u_rec[u_s2[((uint32_t)u_s1[c >> 7] << 7) | (c & 127)]]; }
+inline bool uflag(uint32_t c, uint16_t f) { return (urec(c).f & f) != 0; }
+
 // ---------- hashing
 
 inline uint64_t mix(uint64_t x) {
@@ -923,7 +1065,8 @@ template <class T> struct Iter {
 
 // ---------- len, truthiness, membership
 
-inline i64 len(Str s) { return s.n; }
+inline i64 len(Str s) { return cp_len(s); }
+inline i64 len(Bytes s) { return s.n; }
 template <class T> i64 len(const List<T>& x) { return x.size(); }
 template <class K, class V> i64 len(const Dict<K, V>& x) { return x.size(); }
 template <class T> i64 len(const Set<T>& x) { return x.size(); }
@@ -1320,7 +1463,14 @@ inline void putr(std::string& o, Str s) {
   o += q;
   for (i64 i = 0; i < s.n; i++) {
     char c = s.p[i];
-    if (c == q || c == '\\') { o += '\\'; o += c; }
+    if ((unsigned char)c >= 0x80) {  // non-ASCII: as it is if printable, else \xNN, \uNNNN or \UNNNNNNNN
+      int w = u8w(c);
+      uint32_t cp = u8cp(s.p + i);
+      if (uflag(cp, U_PRINT)) o.append(s.p + i, (size_t)w);
+      else { char b[12]; snprintf(b, sizeof b, cp <= 0xff ? "\\x%02x" : cp <= 0xffff ? "\\u%04x" : "\\U%08x", cp); o += b; }
+      i += w - 1;
+    }
+    else if (c == q || c == '\\') { o += '\\'; o += c; }
     else if (c == '\n') o += "\\n";
     else if (c == '\t') o += "\\t";
     else if (c == '\r') o += "\\r";
@@ -1501,6 +1651,7 @@ inline void group3(std::string& digits, char sep = ',', int every = 3) {
 }
 inline void pad(std::string& o, std::string body, const Spec& p, char dalign) {
   char a = p.align ? p.align : dalign;
+  if (g_uni && p.width && !all_ascii(body.data(), (i64)body.size())) beyond_native("a width for non-ASCII text");
   i64 n = p.width - (i64)body.size();
   if (n <= 0) { o += body; return; }
   if (p.zero && !p.align) {
@@ -1562,8 +1713,9 @@ inline void fmt(std::string& o, i64 x, const char* spec) {
   if (p.type && !strchr("bcdoxX", p.type)) bad_code(p.type, "int");
   std::string b;
   if (p.type == 'c') {
-    if (x < 0 || x > 127) beyond_native("format code 'c' past ASCII");
-    b = std::string(1, (char)x);
+    if (x < 0 || x > 0x10ffff || (x >= 0xd800 && x <= 0xdfff)) beyond_native("format code 'c' out of range or a surrogate");
+    if (x > 127) uni_enter();
+    u8put(b, (uint32_t)x);
     pad(o, b, p, '<');
     return;
   }
@@ -1588,6 +1740,7 @@ inline void fmt(std::string& o, Num x, const char* spec) {
 inline void fmt(std::string& o, Str s, const char* spec) {
   Spec p = parse_spec(spec);
   if (p.type && p.type != 's') bad_code(p.type, "str");
+  if (p.prec >= 0 && uni(s)) beyond_native("a precision for non-ASCII text");
   std::string b(s.p, (size_t)(p.prec >= 0 ? std::min<i64>(p.prec, s.n) : s.n));
   pad(o, b, p, '<');
 }
@@ -1646,14 +1799,6 @@ inline Str g_in;
 inline i64 g_pos = 0;
 inline bool g_loaded = false;
 inline Str (*g_in_hook)() = nullptr;
-// Native strings are bytes with ASCII semantics: non-ASCII text from outside moves the run to CPython.
-inline bool all_ascii(const char* p, i64 n) {
-  i64 i = 0;
-  uint64_t acc = 0;
-  for (; i + 8 <= n; i += 8) { uint64_t w; memcpy(&w, p + i, 8); acc |= w; }
-  for (; i < n; i++) acc |= (unsigned char)p[i];
-  return (acc & 0x8080808080808080ULL) == 0;
-}
 inline void need_ascii(const char* p, i64 n, const char* where) {
   if (!all_ascii(p, n)) beyond_native(where);
 }
@@ -1671,10 +1816,10 @@ inline void load_in() {
   }
   g_in = Str(b, (i64)n);
 }
-// Text mode, as Python's: ASCII only (else the run moves to CPython), and universal newlines
+// Text mode, as Python's: UTF-8 (anything else moves the run to CPython), and universal newlines
 // (\r\n and a lone \r read as \n).
 inline Str text_of(Str raw, const char* where) {
-  need_ascii(raw.p, raw.n, where);
+  check_text(raw.p, raw.n, where);
   if (!memchr(raw.p, '\r', (size_t)raw.n)) return raw;
   std::string o;
   o.reserve((size_t)raw.n);
@@ -1687,7 +1832,7 @@ inline Str text_of(Str raw, const char* where) {
 inline Str g_text;
 inline i64 g_tpos = 0;
 inline bool g_text_ready = false;
-inline void text_in() { if (!g_text_ready) { load_in(); g_text = text_of(g_in, "non-ASCII text on stdin"); g_text_ready = true; } }
+inline void text_in() { if (!g_text_ready) { load_in(); g_text = text_of(g_in, "text on stdin that is not valid UTF-8"); g_text_ready = true; } }
 inline Str line_at(Str buf, i64& pos) {
   i64 s = pos;
   const char* nl = (const char*)memchr(buf.p + s, '\n', (size_t)(buf.n - s));
@@ -1704,7 +1849,6 @@ inline Str read_line() {
   if (l.n && l.p[l.n - 1] == '\n') l.n--;
   return l;
 }
-inline List<Str> s_splitlines(Str s, bool keepends = false);
 inline List<Str> read_lines() { List<Str> r; while (has_line()) r.append(read_line_nl()); return r; }
 // sys.stdin.buffer: the raw bytes
 inline Bytes read_all_b() { load_in(); Bytes r(g_in.p + g_pos, g_in.n - g_pos); g_pos = g_in.n; return r; }
@@ -1777,7 +1921,7 @@ inline File f_open(Str path, Str mode) {
   while ((n = fread(buf, 1, sizeof buf, fp)) > 0) data.append(buf, n);
   fclose(fp);
   r.f->binary = m.find('b') != std::string::npos;
-  r.f->data = r.f->binary ? mkstr(data) : text_of(mkstr(data), "non-ASCII text in a file");
+  r.f->data = r.f->binary ? mkstr(data) : text_of(mkstr(data), "text in a file that is not valid UTF-8");
   return r;
 }
 
@@ -1787,7 +1931,7 @@ inline File f_open(Str path, Str mode) {
 struct WsTab { bool t[256]; constexpr WsTab() : t() { t[(int)' '] = t[(int)'\n'] = t[(int)'\t'] = t[(int)'\r'] = t[11] = t[12] = t[0x1c] = t[0x1d] = t[0x1e] = t[0x1f] = true; } };
 inline constexpr WsTab g_ws{};
 inline bool isws(char c) { return g_ws.t[(unsigned char)c]; }
-inline List<Str> s_split(Str s) {
+inline List<Str> a_split(Str s) {
   List<Str> r;
   const char* p = s.p;
   const char* e = s.p + s.n;
@@ -1802,7 +1946,7 @@ inline List<Str> s_split(Str s) {
   }
   return r;
 }
-inline List<Str> s_split(Str s, Str sep, i64 maxsplit = -1) {
+inline List<Str> a_split(Str s, Str sep, i64 maxsplit = -1) {
   if (sep.n == 0) die("ValueError", "empty separator");
   List<Str> r;
   i64 i = 0;
@@ -1817,7 +1961,7 @@ inline List<Str> s_split(Str s, Str sep, i64 maxsplit = -1) {
   return r;
 }
 // Whitespace split with a limit: the unsplit rest keeps its trailing whitespace, as in Python.
-inline List<Str> s_split_ws(Str s, i64 maxsplit) {
+inline List<Str> a_split_ws(Str s, i64 maxsplit) {
   List<Str> r;
   const char* p = s.p;
   const char* e = s.p + s.n;
@@ -1833,7 +1977,7 @@ inline List<Str> s_split_ws(Str s, i64 maxsplit) {
   }
   return r;
 }
-inline List<Str> s_rsplit(Str s, i64 maxsplit = -1) {
+inline List<Str> a_rsplit(Str s, i64 maxsplit = -1) {
   List<Str> r;
   const char* p = s.p;
   const char* e = s.p + s.n;
@@ -1850,13 +1994,13 @@ inline List<Str> s_rsplit(Str s, i64 maxsplit = -1) {
   std::reverse(r.v->begin(), r.v->end());
   return r;
 }
-inline i64 s_rfind(Str s, Str sub);
-inline List<Str> s_rsplit(Str s, Str sep, i64 maxsplit = -1) {
+inline i64 a_rfind(Str s, Str sub);
+inline List<Str> a_rsplit(Str s, Str sep, i64 maxsplit = -1) {
   if (sep.n == 0) die("ValueError", "empty separator");
   List<Str> r;
   i64 i = s.n;
   while (maxsplit != 0) {
-    i64 j = s_rfind(Str(s.p, i), sep);
+    i64 j = a_rfind(Str(s.p, i), sep);
     if (j < 0) break;
     r.v->push_back(Str(s.p + j + sep.n, i - j - sep.n));
     i = j;
@@ -1868,7 +2012,7 @@ inline List<Str> s_rsplit(Str s, Str sep, i64 maxsplit = -1) {
 }
 // Line boundaries among ASCII: \n, \r, \r\n, \v, \f, \x1c, \x1d, \x1e.
 inline bool is_linebreak(char c) { return c == '\n' || c == '\r' || c == 11 || c == 12 || c == 0x1c || c == 0x1d || c == 0x1e; }
-inline List<Str> s_splitlines(Str s, bool keepends) {
+inline List<Str> a_splitlines(Str s, bool keepends = false) {
   List<Str> r;
   i64 i = 0;
   while (i < s.n) {
@@ -1882,35 +2026,35 @@ inline List<Str> s_splitlines(Str s, bool keepends) {
   return r;
 }
 inline bool inset(char c, Str chars) { return memchr(chars.p, c, (size_t)chars.n) != nullptr; }
-inline Str s_strip(Str s) { i64 a = 0, b = s.n; while (a < b && isws(s.p[a])) a++; while (b > a && isws(s.p[b - 1])) b--; return Str(s.p + a, b - a); }
-inline Str s_lstrip(Str s) { i64 a = 0; while (a < s.n && isws(s.p[a])) a++; return Str(s.p + a, s.n - a); }
-inline Str s_rstrip(Str s) { i64 b = s.n; while (b > 0 && isws(s.p[b - 1])) b--; return Str(s.p, b); }
-inline Str s_strip(Str s, Str c) { i64 a = 0, b = s.n; while (a < b && inset(s.p[a], c)) a++; while (b > a && inset(s.p[b - 1], c)) b--; return Str(s.p + a, b - a); }
-inline Str s_lstrip(Str s, Str c) { i64 a = 0; while (a < s.n && inset(s.p[a], c)) a++; return Str(s.p + a, s.n - a); }
-inline Str s_rstrip(Str s, Str c) { i64 b = s.n; while (b > 0 && inset(s.p[b - 1], c)) b--; return Str(s.p, b); }
-inline Str s_map(Str s, int (*f)(int)) {
+inline Str a_strip(Str s) { i64 a = 0, b = s.n; while (a < b && isws(s.p[a])) a++; while (b > a && isws(s.p[b - 1])) b--; return Str(s.p + a, b - a); }
+inline Str a_lstrip(Str s) { i64 a = 0; while (a < s.n && isws(s.p[a])) a++; return Str(s.p + a, s.n - a); }
+inline Str a_rstrip(Str s) { i64 b = s.n; while (b > 0 && isws(s.p[b - 1])) b--; return Str(s.p, b); }
+inline Str a_strip(Str s, Str c) { i64 a = 0, b = s.n; while (a < b && inset(s.p[a], c)) a++; while (b > a && inset(s.p[b - 1], c)) b--; return Str(s.p + a, b - a); }
+inline Str a_lstrip(Str s, Str c) { i64 a = 0; while (a < s.n && inset(s.p[a], c)) a++; return Str(s.p + a, s.n - a); }
+inline Str a_rstrip(Str s, Str c) { i64 b = s.n; while (b > 0 && inset(s.p[b - 1], c)) b--; return Str(s.p, b); }
+inline Str a_map(Str s, int (*f)(int)) {
   char* m = (char*)bump((size_t)s.n + 1);
   for (i64 i = 0; i < s.n; i++) m[i] = (char)f((unsigned char)s.p[i]);
   m[s.n] = 0;
   return Str(m, s.n);
 }
-inline Str s_lower(Str s) { return s_map(s, tolower); }
-inline Str s_upper(Str s) { return s_map(s, toupper); }
-inline Str s_capitalize(Str s) { Str r = s_lower(s); if (r.n) ((char*)r.p)[0] = (char)toupper(r.p[0]); return r; }
-template <class F> bool s_all(Str s, F f) { if (!s.n) return false; for (i64 i = 0; i < s.n; i++) if (!f((unsigned char)s.p[i])) return false; return true; }
-inline bool s_isalpha(Str s) { return s_all(s, isalpha); }
-inline bool s_isdigit(Str s) { return s_all(s, isdigit); }
-inline bool s_isalnum(Str s) { return s_all(s, isalnum); }
-inline bool s_isspace(Str s) { return s_all(s, [](unsigned char c) { return isws((char)c); }); }
-inline bool s_isascii(Str s) { for (i64 i = 0; i < s.n; i++) if ((unsigned char)s.p[i] >= 128) return false; return true; }
-inline bool s_isprintable(Str s) { for (i64 i = 0; i < s.n; i++) if (s.p[i] < 32 || s.p[i] > 126) return false; return true; }
-inline bool s_isidentifier(Str s) {
+inline Str a_lower(Str s) { return a_map(s, tolower); }
+inline Str a_upper(Str s) { return a_map(s, toupper); }
+inline Str a_capitalize(Str s) { Str r = a_lower(s); if (r.n) ((char*)r.p)[0] = (char)toupper(r.p[0]); return r; }
+template <class F> bool a_all(Str s, F f) { if (!s.n) return false; for (i64 i = 0; i < s.n; i++) if (!f((unsigned char)s.p[i])) return false; return true; }
+inline bool a_isalpha(Str s) { return a_all(s, isalpha); }
+inline bool a_isdigit(Str s) { return a_all(s, isdigit); }
+inline bool a_isalnum(Str s) { return a_all(s, isalnum); }
+inline bool a_isspace(Str s) { return a_all(s, [](unsigned char c) { return isws((char)c); }); }
+inline bool a_isascii(Str s) { for (i64 i = 0; i < s.n; i++) if ((unsigned char)s.p[i] >= 128) return false; return true; }
+inline bool a_isprintable(Str s) { for (i64 i = 0; i < s.n; i++) if (s.p[i] < 32 || s.p[i] > 126) return false; return true; }
+inline bool a_isidentifier(Str s) {
   if (!s.n || !(isalpha((unsigned char)s.p[0]) || s.p[0] == '_')) return false;
   for (i64 i = 1; i < s.n; i++) if (!(isalnum((unsigned char)s.p[i]) || s.p[i] == '_')) return false;
   return true;
 }
 // Uppercase only after uncased characters, lowercase only after cased ones, and at least one cased.
-inline bool s_istitle(Str s) {
+inline bool a_istitle(Str s) {
   bool cased = false, prev = false;
   for (i64 i = 0; i < s.n; i++) {
     int c = (unsigned char)s.p[i];
@@ -1920,12 +2064,12 @@ inline bool s_istitle(Str s) {
   }
   return cased;
 }
-inline bool s_islower(Str s) { bool any = false; for (i64 i = 0; i < s.n; i++) { if (isupper((unsigned char)s.p[i])) return false; any |= islower((unsigned char)s.p[i]) != 0; } return any; }
-inline bool s_isupper(Str s) { bool any = false; for (i64 i = 0; i < s.n; i++) { if (islower((unsigned char)s.p[i])) return false; any |= isupper((unsigned char)s.p[i]) != 0; } return any; }
-inline bool s_startswith(Str s, Str p) { return p.n <= s.n && memcmp(s.p, p.p, (size_t)p.n) == 0; }
-inline bool s_endswith(Str s, Str p) { return p.n <= s.n && memcmp(s.p + s.n - p.n, p.p, (size_t)p.n) == 0; }
+inline bool a_islower(Str s) { bool any = false; for (i64 i = 0; i < s.n; i++) { if (isupper((unsigned char)s.p[i])) return false; any |= islower((unsigned char)s.p[i]) != 0; } return any; }
+inline bool a_isupper(Str s) { bool any = false; for (i64 i = 0; i < s.n; i++) { if (islower((unsigned char)s.p[i])) return false; any |= isupper((unsigned char)s.p[i]) != 0; } return any; }
+inline bool a_startswith(Str s, Str p) { return p.n <= s.n && memcmp(s.p, p.p, (size_t)p.n) == 0; }
+inline bool a_endswith(Str s, Str p) { return p.n <= s.n && memcmp(s.p + s.n - p.n, p.p, (size_t)p.n) == 0; }
 // CPython's tailmatch: end is clamped, start is not, so a start past the end never matches.
-inline bool s_tailmatch(Str s, Str p, i64 a, i64 b, bool tail) {
+inline bool a_tailmatch(Str s, Str p, i64 a, i64 b, bool tail) {
   i64 n = s.n;
   if (b > n) b = n; else if (b < 0) { b += n; if (b < 0) b = 0; }
   if (a < 0) { a += n; if (a < 0) a = 0; }
@@ -1933,27 +2077,27 @@ inline bool s_tailmatch(Str s, Str p, i64 a, i64 b, bool tail) {
   if (!p.n) return true;
   return memcmp(s.p + (tail ? b - p.n : a), p.p, (size_t)p.n) == 0;
 }
-inline bool s_startswith(Str s, Str p, i64 a, i64 b = INT64_MAX) { return s_tailmatch(s, p, a, b, false); }
-inline bool s_endswith(Str s, Str p, i64 a, i64 b = INT64_MAX) { return s_tailmatch(s, p, a, b, true); }
-template <class... Ts> bool s_startswith(Str s, const std::tuple<Ts...>& t, i64 a = 0, i64 b = INT64_MAX) {
-  return std::apply([&](const auto&... p) { return (s_tailmatch(s, p, a, b, false) || ...); }, t);
+inline bool a_startswith(Str s, Str p, i64 a, i64 b = INT64_MAX) { return a_tailmatch(s, p, a, b, false); }
+inline bool a_endswith(Str s, Str p, i64 a, i64 b = INT64_MAX) { return a_tailmatch(s, p, a, b, true); }
+template <class... Ts> bool a_startswith(Str s, const std::tuple<Ts...>& t, i64 a = 0, i64 b = INT64_MAX) {
+  return std::apply([&](const auto&... p) { return (a_tailmatch(s, p, a, b, false) || ...); }, t);
 }
-template <class... Ts> bool s_endswith(Str s, const std::tuple<Ts...>& t, i64 a = 0, i64 b = INT64_MAX) {
-  return std::apply([&](const auto&... p) { return (s_tailmatch(s, p, a, b, true) || ...); }, t);
+template <class... Ts> bool a_endswith(Str s, const std::tuple<Ts...>& t, i64 a = 0, i64 b = INT64_MAX) {
+  return std::apply([&](const auto&... p) { return (a_tailmatch(s, p, a, b, true) || ...); }, t);
 }
-inline Str s_removeprefix(Str s, Str p) { return s_startswith(s, p) ? Str(s.p + p.n, s.n - p.n) : s; }
-inline Str s_removesuffix(Str s, Str p) { return p.n && s_endswith(s, p) ? Str(s.p, s.n - p.n) : s; }
-inline i64 s_find(Str s, Str sub) {
+inline Str a_removeprefix(Str s, Str p) { return a_startswith(s, p) ? Str(s.p + p.n, s.n - p.n) : s; }
+inline Str a_removesuffix(Str s, Str p) { return p.n && a_endswith(s, p) ? Str(s.p, s.n - p.n) : s; }
+inline i64 a_find(Str s, Str sub) {
   if (!sub.n) return 0;
   const char* f = (const char*)memmem(s.p, (size_t)s.n, sub.p, (size_t)sub.n);
   return f ? f - s.p : -1;
 }
-inline i64 s_rfind(Str s, Str sub) {
+inline i64 a_rfind(Str s, Str sub) {
   for (i64 i = s.n - sub.n; i >= 0; i--) if (memcmp(s.p + i, sub.p, (size_t)sub.n) == 0) return i;
   return -1;
 }
-inline i64 s_index(Str s, Str sub) { i64 r = s_find(s, sub); if (r < 0) die("ValueError", "substring not found"); return r; }
-inline i64 s_count(Str s, Str sub) {
+inline i64 a_index(Str s, Str sub) { i64 r = a_find(s, sub); if (r < 0) die("ValueError", "substring not found"); return r; }
+inline i64 a_count(Str s, Str sub) {
   if (!sub.n) return s.n + 1;
   i64 c = 0, i = 0;
   while (true) {
@@ -1964,45 +2108,45 @@ inline i64 s_count(Str s, Str sub) {
   }
 }
 // find/rfind/index/count with Python's start/end: clamped like slice bounds, negatives from the end.
-inline void s_bounds(i64 n, i64& a, i64& b) {
+inline void a_bounds(i64 n, i64& a, i64& b) {
   if (a < 0) a = a + n < 0 ? 0 : a + n; else if (a > n) a = n;
   if (b < 0) b = b + n < 0 ? 0 : b + n; else if (b > n) b = n;
 }
-inline i64 s_find(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+inline i64 a_find(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
   if (!sub.n && a > s.n) return -1;  // Python: "abc".find("", 5) == -1
-  s_bounds(s.n, a, b);
+  a_bounds(s.n, a, b);
   if (a > b || sub.n > b - a) return a <= b && !sub.n ? a : -1;
-  i64 r = s_find(Str(s.p + a, b - a), sub);
+  i64 r = a_find(Str(s.p + a, b - a), sub);
   return r < 0 ? -1 : r + a;
 }
-inline i64 s_rfind(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+inline i64 a_rfind(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
   if (!sub.n && a > s.n) return -1;
-  s_bounds(s.n, a, b);
+  a_bounds(s.n, a, b);
   if (a > b) return -1;
-  i64 r = s_rfind(Str(s.p + a, b - a), sub);
+  i64 r = a_rfind(Str(s.p + a, b - a), sub);
   return r < 0 ? -1 : r + a;
 }
-inline i64 s_index(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
-  i64 r = s_find(s, sub, a, b); if (r < 0) die("ValueError", "substring not found"); return r;
+inline i64 a_index(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+  i64 r = a_find(s, sub, a, b); if (r < 0) die("ValueError", "substring not found"); return r;
 }
-inline i64 s_count(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+inline i64 a_count(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
   if (!sub.n && a > s.n) return 0;
-  s_bounds(s.n, a, b);
-  return a > b ? 0 : s_count(Str(s.p + a, b - a), sub);
+  a_bounds(s.n, a, b);
+  return a > b ? 0 : a_count(Str(s.p + a, b - a), sub);
 }
-inline i64 s_rindex(Str s, Str sub) { i64 r = s_rfind(s, sub); if (r < 0) die("ValueError", "substring not found"); return r; }
-inline i64 s_rindex(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
-  i64 r = s_rfind(s, sub, a, b); if (r < 0) die("ValueError", "substring not found"); return r;
+inline i64 a_rindex(Str s, Str sub) { i64 r = a_rfind(s, sub); if (r < 0) die("ValueError", "substring not found"); return r; }
+inline i64 a_rindex(Str s, Str sub, i64 a, i64 b = INT64_MAX) {
+  i64 r = a_rfind(s, sub, a, b); if (r < 0) die("ValueError", "substring not found"); return r;
 }
-inline std::tuple<Str, Str, Str> s_partition(Str s, Str sep) {
+inline std::tuple<Str, Str, Str> a_partition(Str s, Str sep) {
   if (!sep.n) die("ValueError", "empty separator");
-  i64 i = s_find(s, sep);
+  i64 i = a_find(s, sep);
   if (i < 0) return {s, Str(), Str()};
   return {Str(s.p, i), sep, Str(s.p + i + sep.n, s.n - i - sep.n)};
 }
-inline std::tuple<Str, Str, Str> s_rpartition(Str s, Str sep) {
+inline std::tuple<Str, Str, Str> a_rpartition(Str s, Str sep) {
   if (!sep.n) die("ValueError", "empty separator");
-  i64 i = s_rfind(s, sep);
+  i64 i = a_rfind(s, sep);
   if (i < 0) return {Str(), Str(), s};
   return {Str(s.p, i), sep, Str(s.p + i + sep.n, s.n - i - sep.n)};
 }
@@ -2010,21 +2154,21 @@ inline char fillchar(Str f) {
   if (f.n != 1) die("TypeError", "The fill character must be exactly one character long");
   return f.p[0];
 }
-inline Str s_pad(Str s, i64 left, i64 right, char f) {
+inline Str a_pad(Str s, i64 left, i64 right, char f) {
   std::string o((size_t)left, f);
   o.append(s.p, (size_t)s.n);
   o.append((size_t)right, f);
   return mkstr(o);
 }
-inline Str s_ljust(Str s, i64 w, Str f = Str(" ", 1)) { char c = fillchar(f); return w <= s.n ? s : s_pad(s, 0, w - s.n, c); }
-inline Str s_rjust(Str s, i64 w, Str f = Str(" ", 1)) { char c = fillchar(f); return w <= s.n ? s : s_pad(s, w - s.n, 0, c); }
-inline Str s_center(Str s, i64 w, Str f = Str(" ", 1)) {
+inline Str a_ljust(Str s, i64 w, Str f = Str(" ", 1)) { char c = fillchar(f); return w <= s.n ? s : a_pad(s, 0, w - s.n, c); }
+inline Str a_rjust(Str s, i64 w, Str f = Str(" ", 1)) { char c = fillchar(f); return w <= s.n ? s : a_pad(s, w - s.n, 0, c); }
+inline Str a_center(Str s, i64 w, Str f = Str(" ", 1)) {
   char c = fillchar(f);
   if (w <= s.n) return s;
   i64 marg = w - s.n, left = marg / 2 + (marg & w & 1);  // CPython's rounding for odd margins
-  return s_pad(s, left, marg - left, c);
+  return a_pad(s, left, marg - left, c);
 }
-inline Str s_expandtabs(Str s, i64 tab = 8) {
+inline Str a_expandtabs(Str s, i64 tab = 8) {
   std::string o;
   i64 col = 0;
   for (i64 i = 0; i < s.n; i++) {
@@ -2034,12 +2178,12 @@ inline Str s_expandtabs(Str s, i64 tab = 8) {
   }
   return mkstr(o);
 }
-inline Str s_casefold(Str s);
-inline Str s_swapcase(Str s) {
-  return s_map(s, [](int c) { return isupper(c) ? tolower(c) : islower(c) ? toupper(c) : c; });
+inline Str a_casefold(Str s);
+inline Str a_swapcase(Str s) {
+  return a_map(s, [](int c) { return isupper(c) ? tolower(c) : islower(c) ? toupper(c) : c; });
 }
-inline Str s_title(Str s) {
-  Str r = s_lower(s);
+inline Str a_title(Str s) {
+  Str r = a_lower(s);
   bool prev = false;
   for (i64 i = 0; i < r.n; i++) {
     int c = (unsigned char)r.p[i];
@@ -2048,10 +2192,10 @@ inline Str s_title(Str s) {
   }
   return r;
 }
-inline bool s_isnumeric(Str s) { return s_isdigit(s); }
-inline Str s_casefold(Str s) { return s_lower(s); }
-inline bool s_isdecimal(Str s) { return s_isdigit(s); }
-inline Str s_replace(Str s, Str a, Str b, i64 count = -1) {
+inline bool a_isnumeric(Str s) { return a_isdigit(s); }
+inline Str a_casefold(Str s) { return a_lower(s); }
+inline bool a_isdecimal(Str s) { return a_isdigit(s); }
+inline Str a_replace(Str s, Str a, Str b, i64 count = -1) {
   std::string o;
   if (!a.n) {  // Python inserts b before every character and at the end
     i64 i = 0;
@@ -2071,7 +2215,7 @@ inline Str s_replace(Str s, Str a, Str b, i64 count = -1) {
   o.append(s.p + i, (size_t)(s.n - i));
   return mkstr(o);
 }
-inline Str s_join(Str sep, const List<Str>& l) {
+inline Str a_join(Str sep, const List<Str>& l) {
   std::string o;
   for (size_t i = 0; i < l.v->size(); i++) { if (i) o.append(sep.p, (size_t)sep.n); o.append((*l.v)[i].p, (size_t)(*l.v)[i].n); }
   return mkstr(o);
@@ -2116,8 +2260,8 @@ inline List<Bytes> b_rsplit_ws(Str s, i64 maxsplit = -1) {
   std::reverse(r.v->begin(), r.v->end());
   return r;
 }
-inline List<Bytes> b_split(Str s, Str sep, i64 maxsplit = -1) { return as_bytes(s_split(s, sep, maxsplit)); }
-inline List<Bytes> b_rsplit(Str s, Str sep, i64 maxsplit = -1) { return as_bytes(s_rsplit(s, sep, maxsplit)); }
+inline List<Bytes> b_split(Str s, Str sep, i64 maxsplit = -1) { return as_bytes(a_split(s, sep, maxsplit)); }
+inline List<Bytes> b_rsplit(Str s, Str sep, i64 maxsplit = -1) { return as_bytes(a_rsplit(s, sep, maxsplit)); }
 inline List<Bytes> b_splitlines(Str s, bool keepends = false) {
   List<Bytes> r;
   i64 i = 0;
@@ -2136,11 +2280,11 @@ inline Bytes b_lstrip(Str s) { i64 a = 0; while (a < s.n && isbws(s.p[a])) a++; 
 inline Bytes b_rstrip(Str s) { i64 b = s.n; while (b > 0 && isbws(s.p[b - 1])) b--; return Bytes(s.p, b); }
 inline bool b_isspace(Str s) { if (!s.n) return false; for (i64 i = 0; i < s.n; i++) if (!isbws(s.p[i])) return false; return true; }
 inline std::tuple<Bytes, Bytes, Bytes> b_partition(Str s, Str sep) {
-  auto t = s_partition(s, sep);
+  auto t = a_partition(s, sep);
   return {Bytes(std::get<0>(t)), Bytes(std::get<1>(t)), Bytes(std::get<2>(t))};
 }
 inline std::tuple<Bytes, Bytes, Bytes> b_rpartition(Str s, Str sep) {
-  auto t = s_rpartition(s, sep);
+  auto t = a_rpartition(s, sep);
   return {Bytes(std::get<0>(t)), Bytes(std::get<1>(t)), Bytes(std::get<2>(t))};
 }
 inline Bytes b_join(Str sep, const List<Bytes>& l) {
@@ -2148,43 +2292,168 @@ inline Bytes b_join(Str sep, const List<Bytes>& l) {
   for (size_t i = 0; i < l.v->size(); i++) { if (i) o.append(sep.p, (size_t)sep.n); o.append((*l.v)[i].p, (size_t)(*l.v)[i].n); }
   return Bytes(mkstr(o));
 }
-inline Str b_decode(Str s) { need_ascii(s.p, s.n, "non-ASCII text decoded from bytes"); return s; }
+// bytes.decode() and str.encode() with UTF-8 (the default), ASCII or Latin-1. An error (invalid UTF-8,
+// non-ASCII text for ASCII) is CPython's, which raises it with its own message or applies `errors`.
+inline Str b_decode(Str s) { check_text(s.p, s.n, "bytes.decode() of bytes that are not valid UTF-8"); return s; }
+inline Str b_decode_ascii(Str s) { need_ascii(s.p, s.n, "bytes.decode('ascii') of non-ASCII bytes"); return s; }
+inline Str b_decode_latin1(Str s) {
+  if (all_ascii(s.p, s.n)) return s;
+  uni_enter();
+  std::string o;
+  for (i64 i = 0; i < s.n; i++) u8put(o, (unsigned char)s.p[i]);
+  return mkstr(o);
+}
+inline Bytes s_encode(Str s) { return Bytes(s); }
+inline Bytes s_encode_ascii(Str s) { if (uni(s)) beyond_native("str.encode('ascii') of non-ASCII text"); return Bytes(s); }
+inline Bytes s_encode_latin1(Str s) {
+  if (!uni(s)) return Bytes(s);
+  std::string o;
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) {
+    uint32_t c = u8cp(s.p + i);
+    if (c > 0xff) beyond_native("str.encode('latin-1') of text past U+00FF");
+    o += (char)c;
+  }
+  return Bytes(mkstr(o));
+}
 inline Str s_add(Str a, Str b) { std::string o(a.p, (size_t)a.n); o.append(b.p, (size_t)b.n); return mkstr(o); }
 inline Str s_mul(Str a, i64 n) { std::string o; for (i64 i = 0; i < n; i++) o.append(a.p, (size_t)a.n); return mkstr(o); }
 inline Str s_at(Str s, i64 i) {
-  if (i < 0) i += s.n;
-  if ((uint64_t)i >= (uint64_t)s.n) die("IndexError", "string index out of range");
-  return ch1((unsigned char)s.p[i]);
+  if (!uni(s)) {
+    if (i < 0) i += s.n;
+    if ((uint64_t)i >= (uint64_t)s.n) die("IndexError", "string index out of range");
+    return ch1((unsigned char)s.p[i]);
+  }
+  i64 n = cp_len(s);
+  if (i < 0) i += n;
+  if ((uint64_t)i >= (uint64_t)n) die("IndexError", "string index out of range");
+  i64 b = cp_off(s, i);
+  return Str(s.p + b, u8w(s.p[b]));
 }
-inline Str s_slice(Str s, i64 lo, i64 hi, i64 step = 1) {
+// bytes slices are byte slices; str slices count code points
+inline Str a_slice(Str s, i64 lo, i64 hi, i64 step = 1) {
+  if (step == 0) die("ValueError", "slice step cannot be zero");
   if (step == 1) { norm_slice(s.n, lo, hi, 1); return hi > lo ? Str(s.p + lo, hi - lo) : Str(); }
   norm_slice(s.n, lo, hi, step);
   std::string o;
   for (i64 i = lo; step > 0 ? i < hi : i > hi; i += step) o += s.p[i];
   return mkstr(o);
 }
-inline Str s_zfill(Str s, i64 w) {
+inline Str s_slice(Str s, i64 lo, i64 hi, i64 step = 1) {
+  if (!uni(s)) return a_slice(s, lo, hi, step);
+  if (step == 0) die("ValueError", "slice step cannot be zero");
+  i64 n = cp_len(s);
+  norm_slice(n, lo, hi, step);
+  if (step == 1) {
+    if (hi <= lo) return Str();
+    i64 a = cp_off(s, lo);
+    return Str(s.p + a, cp_off(s, hi) - a);
+  }
+  std::vector<i64> at;  // where each code point starts
+  at.reserve((size_t)n + 1);
+  for (i64 j = 0; j < s.n; j += u8w(s.p[j])) at.push_back(j);
+  at.push_back(s.n);
+  std::string o;
+  for (i64 i = lo; step > 0 ? i < hi : i > hi; i += step) o.append(s.p + at[(size_t)i], (size_t)(at[(size_t)i + 1] - at[(size_t)i]));
+  return mkstr(o);
+}
+inline Str a_zfill(Str s, i64 w) {
   if (s.n >= w) return s;
   std::string o(s.p, (size_t)s.n);
   size_t at = (!o.empty() && (o[0] == '-' || o[0] == '+')) ? 1 : 0;
   o.insert(at, (size_t)(w - s.n), '0');
   return mkstr(o);
 }
-inline i64 s_ord_at(Str s, i64 i) {
+
+// str methods. The a_* functions above are the byte versions (bytes methods call them directly), and
+// on ASCII text they are exactly Python's str methods. Searching, splitting on a separator, joining
+// and replacing work on UTF-8 bytes unchanged. What Flint does not yet do natively on non-ASCII text
+// moves the run to CPython (STR_ASCII), so it is never wrong.
+#define STR_SAME(m) template <class... A> inline auto s_##m(Str s, A&&... a) { return a_##m(s, std::forward<A>(a)...); }
+#define STR_ASCII(m) template <class... A> inline auto s_##m(Str s, A&&... a) { \
+    if (uni(s)) beyond_native("str." #m "() of non-ASCII text"); \
+    return a_##m(s, std::forward<A>(a)...); }
+STR_SAME(partition) STR_SAME(rpartition) STR_SAME(removeprefix) STR_SAME(removesuffix) STR_SAME(join)
+STR_SAME(isascii)
+STR_ASCII(split_ws) STR_ASCII(splitlines) STR_ASCII(strip) STR_ASCII(lstrip) STR_ASCII(rstrip)
+STR_ASCII(lower) STR_ASCII(upper) STR_ASCII(capitalize) STR_ASCII(title) STR_ASCII(swapcase) STR_ASCII(casefold)
+STR_ASCII(isalpha) STR_ASCII(isdigit) STR_ASCII(isalnum) STR_ASCII(isspace) STR_ASCII(islower) STR_ASCII(isupper)
+STR_ASCII(istitle) STR_ASCII(isnumeric) STR_ASCII(isdecimal) STR_ASCII(isidentifier) STR_ASCII(isprintable)
+STR_ASCII(find) STR_ASCII(rfind) STR_ASCII(index) STR_ASCII(rindex) STR_ASCII(expandtabs)
+STR_ASCII(zfill)
+inline List<Str> s_split(Str s) { if (uni(s)) beyond_native("str.split() of non-ASCII text"); return a_split(s); }
+inline List<Str> s_split(Str s, Str sep, i64 maxsplit = -1) { return a_split(s, sep, maxsplit); }
+inline List<Str> s_rsplit(Str s, i64 maxsplit = -1) { if (uni(s)) beyond_native("str.rsplit() of non-ASCII text"); return a_rsplit(s, maxsplit); }
+inline List<Str> s_rsplit(Str s, Str sep, i64 maxsplit = -1) { return a_rsplit(s, sep, maxsplit); }
+inline bool s_startswith(Str s, Str p) { return a_startswith(s, p); }
+inline bool s_endswith(Str s, Str p) { return a_endswith(s, p); }
+template <class P, class... A> bool s_startswith(Str s, const P& p, i64 a, A... b) {
+  if (uni(s)) beyond_native("str.startswith() with bounds on non-ASCII text");
+  return a_startswith(s, p, a, b...);
+}
+template <class P, class... A> bool s_endswith(Str s, const P& p, i64 a, A... b) {
+  if (uni(s)) beyond_native("str.endswith() with bounds on non-ASCII text");
+  return a_endswith(s, p, a, b...);
+}
+template <class... Ts> bool s_startswith(Str s, const std::tuple<Ts...>& t) { return a_startswith(s, t); }
+template <class... Ts> bool s_endswith(Str s, const std::tuple<Ts...>& t) { return a_endswith(s, t); }
+inline i64 s_count(Str s, Str sub) { return sub.n ? a_count(s, sub) : cp_len(s) + 1; }
+template <class... A> i64 s_count(Str s, Str sub, i64 a, A... b) {
+  if (uni(s)) beyond_native("str.count() with bounds on non-ASCII text");
+  return a_count(s, sub, a, b...);
+}
+inline Str s_replace(Str s, Str a, Str b, i64 count = -1) {
+  if (!a.n && uni(s)) beyond_native("str.replace('', ...) of non-ASCII text");
+  return a_replace(s, a, b, count);
+}
+inline Str s_ljust(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.ljust() of non-ASCII text"); return a_ljust(s, w, f); }
+inline Str s_rjust(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.rjust() of non-ASCII text"); return a_rjust(s, w, f); }
+inline Str s_center(Str s, i64 w, Str f = Str(" ", 1)) { if (uni(s) || uni(f)) beyond_native("str.center() of non-ASCII text"); return a_center(s, w, f); }
+inline i64 a_ord_at(Str s, i64 i) {  // b[i], and ord(s[i]) of an ASCII str
   if (__builtin_expect((uint64_t)i >= (uint64_t)s.n, 0)) {
     if (i < 0 && i + s.n >= 0) i += s.n;
-    else die("IndexError", "string index out of range");
+    else die("IndexError", "index out of range");
   }
   return (unsigned char)s.p[i];
+}
+inline i64 s_ord_at(Str s, i64 i) {  // ord(s[i])
+  if (!uni(s)) {
+    if (__builtin_expect((uint64_t)i >= (uint64_t)s.n, 0)) {
+      if (i < 0 && i + s.n >= 0) i += s.n;
+      else die("IndexError", "string index out of range");
+    }
+    return (unsigned char)s.p[i];
+  }
+  i64 n = cp_len(s);
+  if (i < 0) i += n;
+  if ((uint64_t)i >= (uint64_t)n) die("IndexError", "string index out of range");
+  return u8cp(s.p + cp_off(s, i));
 }
 inline bool is_ch(Str s, char c) { return s.n == 1 && s.p[0] == c; }
 inline Str chr_(i64 c) {
   if (c < 0 || c > 0x10ffff) die("ValueError", "chr() arg not in range(0x110000)");
-  if (c > 127) beyond_native("chr() of a non-ASCII code point");
-  return ch1((unsigned char)c);
+  if (c < 128) return ch1((unsigned char)c);
+  if (c >= 0xd800 && c <= 0xdfff) beyond_native("chr() of a surrogate");  // a str UTF-8 cannot hold
+  uni_enter();
+  char* m = (char*)bump(4);
+  return Str(m, u8enc((uint32_t)c, m));
 }
-inline i64 ord_(Str s) { if (s.n != 1) die("TypeError", "ord() expected a character"); return (unsigned char)s.p[0]; }
-inline List<Str> s_chars(Str s) { List<Str> r; r.v->reserve((size_t)s.n); for (i64 i = 0; i < s.n; i++) r.v->push_back(ch1((unsigned char)s.p[i])); return r; }
+[[noreturn]] inline void ord_len(i64 n) {
+  die("TypeError", "ord() expected a character, but string of length " + std::to_string(n) + " found");
+}
+inline i64 ord_(Str s) {
+  if (s.n == 1) return (unsigned char)s.p[0];
+  i64 n = cp_len(s);
+  if (n != 1) ord_len(n);
+  return u8cp(s.p);
+}
+inline i64 ord_(Bytes s) { if (s.n != 1) ord_len(s.n); return (unsigned char)s.p[0]; }
+// The characters of s, one view each: for (i64 i = 0; i < s.n; i += u8w(s.p[i])) ... Str(s.p + i, u8w(s.p[i]))
+inline List<Str> s_chars(Str s) {
+  List<Str> r;
+  r.v->reserve((size_t)s.n);
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) r.v->push_back(Str(s.p + i, u8w(s.p[i])));
+  return r;
+}
 
 // int(str) and float(str) with CPython's grammar: surrounding whitespace, a sign, single underscores
 // between digits, base prefixes; anything else is the same ValueError Python raises.
@@ -2200,6 +2469,7 @@ inline int digit_val(char c) {
   return 99;
 }
 inline i64 parse_int(Str s, i64 base) {
+  if (uni(s)) beyond_native("int() of non-ASCII text");  // Unicode digits and spaces count in Python
   if (base != 0 && (base < 2 || base > 36)) die("ValueError", "int() base must be >= 2 and <= 36, or 0");
   std::string what = "invalid literal for int() with base " + std::to_string(base) + ": ";
   i64 i = 0, n = s.n;
@@ -2238,6 +2508,7 @@ inline i64 parse_int(Str s, i64 base) {
   return neg ? (i64)(0 - v) : (i64)v;
 }
 inline i64 parse_int(Str s) {
+  if (uni(s)) beyond_native("int() of non-ASCII text");
   // fast path: plain decimal digits, the common case when parsing input
   i64 i = 0, n = s.n;
   while (i < n && isws(s.p[i])) i++;
@@ -2261,6 +2532,7 @@ inline bool float_digits(const char*& p, const char* e) {  // digits with single
   return true;
 }
 inline double parse_float(Str s) {
+  if (uni(s)) beyond_native("float() of non-ASCII text");
   const char* p = s.p;
   const char* e = s.p + s.n;
   while (p < e && isws(*p)) p++;
@@ -2497,14 +2769,49 @@ template <class T> T h_replace(const List<T>& h, const T& x) {
 }
 
 template <class T> Dict<T, i64> counter_from(const List<T>& l) { Dict<T, i64> d; d.d->flavor = D_COUNTER; for (auto& x : *l.v) d[x] += 1; return d; }
-inline Dict<Str, i64> counter_from(Str s) { Dict<Str, i64> d; d.d->flavor = D_COUNTER; for (i64 i = 0; i < s.n; i++) d[ch1((unsigned char)s.p[i])] += 1; return d; }
-template <> inline void Set<Str>::update(Str str) const { for (i64 i = 0; i < str.n; i++) add(ch1((unsigned char)str.p[i])); }
+inline Dict<Str, i64> counter_from(Str s) {
+  Dict<Str, i64> d;
+  d.d->flavor = D_COUNTER;
+  for (i64 i = 0; i < s.n; i += u8w(s.p[i])) d[Str(s.p + i, u8w(s.p[i]))] += 1;
+  return d;
+}
+template <> inline void Set<Str>::update(Str str) const { for (i64 i = 0; i < str.n; i += u8w(str.p[i])) add(Str(str.p + i, u8w(str.p[i]))); }
 inline Set<Str> set_from(Str s) { Set<Str> r; r.update(s); return r; }
 
 inline List<Str> g_argv;
+#include <clocale>
+#include <langinfo.h>
+// Python encodes and decodes its standard streams and files as UTF-8 here: a UTF-8 locale, the C or POSIX
+// locale (UTF-8 mode), or PYTHONUTF8=1; and PYTHONIOENCODING, if set, names UTF-8. Anything else is CPython's.
+inline bool utf8_name(std::string e) {
+  std::string s;
+  for (char c : e) { if (c == ':') break; if (c != '-' && c != '_') s += (char)tolower((unsigned char)c); }
+  return s == "utf8";
+}
+inline bool utf8_env() {
+  static int ok = -1;
+  if (ok >= 0) return ok;
+  const char* mode = getenv("PYTHONUTF8");
+  bool good;
+  if (mode && !strcmp(mode, "1")) good = true;
+  else {
+    const char* was = setlocale(LC_CTYPE, nullptr);
+    std::string keep = was ? was : "C";
+    const char* now = setlocale(LC_CTYPE, "");
+    std::string name = now ? now : "", cs = now ? nl_langinfo(CODESET) : "";
+    setlocale(LC_CTYPE, keep.c_str());
+    bool posix = name == "C" || name == "POSIX";
+    good = utf8_name(cs) || (posix && !mode && !getenv("PYTHONCOERCECLOCALE"));
+  }
+  const char* io = getenv("PYTHONIOENCODING");
+  if (io && *io && *io != ':' && !utf8_name(io)) good = false;
+  ok = good;
+  return good;
+}
+
 inline void set_argv(int argc, char** argv) {
   for (int i = 0; i < argc; i++) g_argv.append(Str(argv[i], (i64)strlen(argv[i])));
-  for (int i = 1; i < argc; i++) need_ascii(argv[i], (i64)strlen(argv[i]), "non-ASCII text in the arguments");
+  for (int i = 1; i < argc; i++) check_text(argv[i], (i64)strlen(argv[i]), "arguments that are not valid UTF-8");
 }
 
 #if !defined(FLINT_EXT) && !defined(__EMSCRIPTEN__)

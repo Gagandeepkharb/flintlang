@@ -39,7 +39,8 @@ compiler's source, so the first run after you edit `compiler.py` recompiles and 
   `name.in` next to `name.py` is its stdin. To test a language feature or a bug fix, add a small
   program there; whether it compiles whole or runs in hybrid mode, its output must match CPython's.
   A `# flint: native` line in the leading comments also requires it to compile whole, so a test of
-  the native compiler cannot pass by quietly running in hybrid mode.
+  the native compiler cannot pass by quietly running in hybrid mode, and `# flint: no-rerun` requires
+  the native binary itself to print CPython's output, without starting over in CPython.
 - `test_jit.py` checks `@flintlang.jit`: native on a fitting call, CPython otherwise, same answers.
 
 **`make test-nx-flint`**: `packages/nx-flint/tests`. Every nx-flint function must return exactly what

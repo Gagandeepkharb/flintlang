@@ -20,6 +20,8 @@ import shutil
 import sys
 import time
 
+from flintlang import unidata
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)  # the directory holding the flintlang package
 RUNTIME = os.path.join(HERE, "runtime", "flint.h")
@@ -80,7 +82,8 @@ def version_hash():
     global _version
     if _version is None:
         h = hashlib.sha1()
-        for f in ("compiler.py", "hybrid.py", os.path.join("runtime", "flint.h"), os.path.join("runtime", "flint_py.h")):
+        for f in ("compiler.py", "hybrid.py", "unidata.py", os.path.join("runtime", "flint.h"),
+                  os.path.join("runtime", "flint_py.h")):
             with open(os.path.join(HERE, f), "rb") as fh:
                 h.update(fh.read())
         # Cached binaries, extensions and hybrid decisions key on this hash, so switching
@@ -394,10 +397,44 @@ def assigned_names(body):
     return names - glob, glob
 
 
-def ascii_only(node, v):
-    """Native strings are bytes with ASCII semantics, so non-ASCII text is left to CPython."""
-    if any(c > 127 for c in (v.encode("utf-8", "surrogatepass") if isinstance(v, str) else v)):
-        raise FlintError(node, "non-ASCII text is not in native Flint yet (it runs in CPython)")
+def text_literal(node, v):
+    """True if a str literal holds non-ASCII text. Native strings are UTF-8, which cannot hold a lone
+    surrogate ("\\ud800"), so a literal with one stays in CPython."""
+    if v.isascii():
+        return False
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        raise FlintError(node, "a string with a lone surrogate is not in native Flint (it runs in CPython)")
+    return True
+
+
+def ascii_spec(node, spec):
+    if not spec.isascii():
+        raise FlintError(node, "a format spec with non-ASCII text is not in native Flint yet (it runs in CPython)")
+    return spec.replace("\\", "\\\\").replace('"', '\\"')
+
+
+CODECS = {"utf-8": "", "ascii": "_ascii", "iso8859-1": "_latin1"}  # codecs.lookup() names Flint does natively
+
+
+def codec(node, args, kw):
+    """The runtime suffix for str.encode() / bytes.decode() with these arguments (literals only)."""
+    import codecs
+    if len(args) > 2 or set(kw) - {"encoding", "errors"}:
+        raise FlintError(node, "encode()/decode() takes an encoding and errors")
+    enc = args[0] if args else kw.get("encoding")
+    errors = args[1] if len(args) > 1 else kw.get("errors")
+    for a in (enc, errors):
+        if a is not None and not (isinstance(a, ast.Constant) and isinstance(a.value, str)):
+            raise FlintError(node, "encode()/decode() needs a literal encoding and errors in native Flint")
+    try:
+        name = codecs.lookup(enc.value).name if enc is not None else "utf-8"
+    except LookupError:
+        raise FlintError(node, f"unknown encoding {enc.value!r}")
+    if name not in CODECS:
+        raise FlintError(node, f"the {name} codec is not in native Flint (it runs in CPython)")
+    return CODECS[name]
 
 
 def cstr(s):
@@ -431,6 +468,7 @@ class Compiler:
         self.final = False
         self.tmp = 0
         self.ext = None     # extension mode: (module name, [exported function names])
+        self.non_ascii = False  # a str literal holds non-ASCII text
         self.pymods = {}    # local name -> Python module, e.g. np -> numpy
         self.pyfrom = {}    # local name -> (module, attr) from `from numpy import array`
         self.known = {}     # hybrid: module globals that exist in Python but are not passed in -> what they are
@@ -1096,7 +1134,8 @@ class Compiler:
             if isinstance(v, float):
                 return mk("float")
             if isinstance(v, str):
-                ascii_only(n, v)
+                if text_literal(n, v):
+                    self.uni_literal(n)
                 return mk("str")
             if isinstance(v, bytes):
                 return mk("bytes")
@@ -1280,8 +1319,8 @@ class Compiler:
             return self.i_comp(n)
         if isinstance(n, ast.JoinedStr):
             for v in n.values:
-                if isinstance(v, ast.Constant):
-                    ascii_only(v, v.value)
+                if isinstance(v, ast.Constant) and text_literal(v, v.value):
+                    self.uni_literal(v)
                 if isinstance(v, ast.FormattedValue):
                     self.ex(v.value)
                     if v.format_spec is not None:
@@ -1837,6 +1876,11 @@ class Compiler:
                 return mk("float")
         raise FlintError(n, f"{c}() is not available in Flint v0")
 
+    def uni_literal(self, n):
+        if self.ext:
+            raise FlintError(n, "non-ASCII text in a natively compiled function is not in hybrid mode yet (it runs in CPython)")
+        self.non_ascii = True
+
     def i_method(self, n, recv, k, m, args, kw):
         A = lambda i: self.ex(args[i])  # noqa: E731
         for a in args:  # every argument gets a type, even ones a method below ignores
@@ -1879,6 +1923,7 @@ class Compiler:
             if m in ("split", "splitlines", "rsplit"):
                 return mk("list", mk("str"))
             if m == "encode":
+                codec(n, args, kw)
                 return mk("bytes")
             if m in ("strip", "lstrip", "rstrip", "lower", "upper", "replace", "capitalize",
                      "zfill", "title", "swapcase", "ljust", "rjust", "center", "removeprefix", "removesuffix",
@@ -1903,11 +1948,12 @@ class Compiler:
                     self.ex(v)
                 return mk("str")
         if k == "bytes":
-            for a in args:
+            for a in args if m != "decode" else ():  # decode takes str arguments: the encoding and errors
                 if kind(self.ex(a)) == "str" or (kind(self.ex(a)) == "tuple" and
                                                   any(kind(x) == "str" for x in arg_list(self.ex(a)))):
                     raise FlintError(n, f"bytes.{m}() given a str", "use bytes, e.g. b' '")
             if m == "decode":
+                codec(n, args, kw)
                 return mk("str")
             if m == "join":
                 el = self.i_iter(args[0])
@@ -2337,6 +2383,8 @@ class Compiler:
             out.append("")
         out.append("void flint_main() {")
         out.append(f"  g_py_minor = {PY_MINOR};")
+        if self.non_ascii:
+            out.append("  uni_enter();  // the program has non-ASCII literals")
         self.g_block(self.main_body, out, 1)
         out.append("}")
         out.append("")
@@ -2904,9 +2952,11 @@ class Compiler:
             el = arg(t, 0)
             out.append(f"{ind}for (i64 {i} = 0; {i} < len({tmp}); {i}++) {{")
             body(out, d + 1, f"({self.ct(el)}){tmp}[{i}]", el)
-        elif k == "str":
-            out.append(f"{ind}for (i64 {i} = 0; {i} < {tmp}.n; {i}++) {{")
-            body(out, d + 1, f"ch1((unsigned char){tmp}.p[{i}])", mk("str"))
+        elif k == "str":  # one character (a UTF-8 sequence) at a time
+            w = self.fresh("_w")
+            out.append(f"{ind}for (i64 {i} = 0, {w} = 0; {i} < {tmp}.n; {i} += {w}) {{")
+            out.append(f"{ind}  {w} = u8w({tmp}.p[{i}]);")
+            body(out, d + 1, f"Str({tmp}.p + {i}, {w})", mk("str"))
         elif k == "bytes":
             out.append(f"{ind}for (i64 {i} = 0; {i} < {tmp}.n; {i}++) {{")
             body(out, d + 1, f"(i64)(unsigned char){tmp}.p[{i}]", mk("int"))
@@ -3140,7 +3190,7 @@ class Compiler:
                 p = [self.g(x) if x is not None else "NOARG" for x in (sl.lower, sl.upper)]
                 st = self.g(sl.step) if sl.step is not None else "1"
                 if k == "bytes":
-                    return f"Bytes(s_slice({c}, {p[0]}, {p[1]}, {st}))"
+                    return f"Bytes(a_slice({c}, {p[0]}, {p[1]}, {st}))"
                 return f"{'s_slice' if k == 'str' else 'l_slice'}({c}, {p[0]}, {p[1]}, {st})"
             if k == "tuple":
                 i = self.const_int(n.slice)
@@ -3150,7 +3200,7 @@ class Compiler:
             if k == "str":
                 return f"s_at({c}, {self.g(n.slice)})"
             if k == "bytes":
-                return f"s_ord_at({c}, {self.g(n.slice)})"
+                return f"a_ord_at({c}, {self.g(n.slice)})"
             if k in ("list", "deque", "dict"):
                 at = f"{c}.at({self.g(n.slice)})" if k == "dict" else f"{c}[{self.g(n.slice)}]"  # a read: see Dict::at
                 return f"(({self.ct(tv)}){at})" if kind(tv) == "bool" else at
@@ -3407,7 +3457,7 @@ class Compiler:
                         (kind(self.t(v.value)) or "").startswith("obj:"):
                     raise FlintError(v, "a format spec on an object is not in Flint v0")
                 if spec:
-                    parts.append(f'fmt(_s, {x}, "{spec}");')
+                    parts.append(f'fmt(_s, {x}, "{ascii_spec(v, spec)}");')
                 else:
                     parts.append(f"put(_s, {x});")
         return f"([&]() {{ std::string _s; {' '.join(parts)} return mkstr(_s); }}())"
@@ -3834,7 +3884,7 @@ class Compiler:
         key = self.g_key(kw, self.elem_tv(src))
         return f"l_{c}({lst}{', ' + key if key else ''})"
 
-    def g_method(self, n, k, m, recv, args, kw):
+    def g_method(self, n, k, m, recv, args, kw, pre="s_"):
         G = lambda i: self.g(args[i])  # noqa: E731
         a = ", ".join(G(i) for i in range(len(args)) if not (isinstance(args[i], ast.Constant) and args[i].value is None))
         if k == "list":
@@ -3858,38 +3908,34 @@ class Compiler:
                 if nosep:
                     return f"b_{'split_ws' if m == 'split' else 'rsplit_ws'}({recv}{limit})"
                 return f"b_{m}({recv}, {G(0)}{limit})"
-            if m in ("splitlines", "partition", "rpartition", "isspace", "decode") or \
+            if m == "decode":
+                return f"b_decode{codec(n, args, kw)}({recv})"
+            if m in ("splitlines", "partition", "rpartition", "isspace") or \
                     (m in ("strip", "lstrip", "rstrip") and not args):
-                return f"b_{m}({recv}{', ' + a if a and m != 'decode' else ''})"
+                return f"b_{m}({recv}{', ' + a if a else ''})"
             if m == "join":
                 src = args[0]
                 lst = self.g_aslist(src) if self.itk.get(id(src), ("",))[0] != "value" or kind(self.t(src)) != "list" else G(0)
                 return f"b_join({recv}, {lst})"
-            code = self.g_method(n, "str", m, recv, args, kw)
+            code = self.g_method(n, "str", m, recv, args, kw, "a_")  # the byte versions of str's methods
             return f"Bytes({code})" if kind(self.t(n)) == "bytes" else code
         if k == "str" and m == "encode":
-            return f"Bytes({recv})"
+            return f"s_encode{codec(n, args, kw)}({recv})"
         if k == "str":
             if m in ("split", "rsplit"):
                 nosep = not args or (isinstance(args[0], ast.Constant) and args[0].value is None)
                 limit = f", {G(1)}" if len(args) > 1 else ""
                 if nosep:
-                    return f"s_split({recv})" if m == "split" and not limit else \
-                        f"s_{'split_ws' if m == 'split' else 'rsplit'}({recv}{limit or ', -1'})"
-                return f"s_{m}({recv}, {G(0)}{limit})"
-            if m in ("decode", "encode"):
-                return recv
+                    return f"{pre}split({recv})" if m == "split" and not limit else \
+                        f"{pre}{'split_ws' if m == 'split' else 'rsplit'}({recv}{limit or ', -1'})"
+                return f"{pre}{m}({recv}, {G(0)}{limit})"
             if m == "join":
                 src = args[0]
                 lst = self.g_aslist(src) if self.itk.get(id(src), ("",))[0] != "value" or kind(self.t(src)) != "list" else G(0)
-                return f"s_join({recv}, {lst})"
+                return f"{pre}join({recv}, {lst})"
             if m == "format":
                 return self.g_format(n, args, kw)
-            if m == "isnumeric" or m == "isdecimal":
-                m = "isdigit"
-            if m in ("index",):
-                return f"s_index({recv}, {a})"
-            return f"s_{m}({recv}{', ' + a if a else ''})"
+            return f"{pre}{m}({recv}{', ' + a if a else ''})"
         if k == "dict":
             if m in ("get", "pop") and len(args) > 1 and self.ct(self.t(n)) != self.ct(arg(self.t(n.func.value), 1)):
                 # the value found, or the default, each keeping its own type (d.get(k, 0) of float values)
@@ -3962,7 +4008,7 @@ class Compiler:
                 if spec and (kind(self.t(node)) or "").startswith("obj:"):
                     raise FlintError(n, "a format spec on an object is not in Flint v0")
                 self.printable(n, self.t(node))
-                parts.append(f'fmt(_s, {x}, "{spec}");' if spec else f"put(_s, {x});")
+                parts.append(f'fmt(_s, {x}, "{ascii_spec(n, spec)}");' if spec else f"put(_s, {x});")
                 i = j + 1
             else:
                 j = i
@@ -4033,7 +4079,8 @@ def build_ext(cpp, modname):
     with open(src, "w") as f:
         f.write(cpp)
     flags = ext_link_flags()
-    r = subprocess.run([CXX] + CXXFLAGS + ["-DFLINT_EXT", "-include", RUNTIME, "-I", os.path.dirname(RUNTIME),
+    r = subprocess.run([CXX] + CXXFLAGS + ["-DFLINT_EXT", "-include", RUNTIME, "-include", unidata.header(CACHE),
+                                           "-I", os.path.dirname(RUNTIME),
                         "-I", sysconfig.get_paths()["include"]] + flags + [src, "-o", so + ".tmp"],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -4069,7 +4116,8 @@ def build(path, out):
         with open(src, "w") as f:
             f.write(cpp)
         p = pch()
-        cmd = [CXX] + CXXFLAGS + (["-include-pch", p] if p else []) + ["-include", RUNTIME, src, "-o", cached + ".tmp"]
+        cmd = [CXX] + CXXFLAGS + (["-include-pch", p] if p else []) + ["-include", RUNTIME, "-include", unidata.header(CACHE),
+                                                                      src, "-o", cached + ".tmp"]
         if cpp.startswith('#include "flint_py.h"'):
             pc = python_config()
             if not (os.path.exists(pc) or shutil.which(pc)):
@@ -4140,7 +4188,8 @@ def build_web(path, out, node=False):
     with open(src, "w") as f:
         f.write("#include <emscripten.h>\n" + cpp)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    r = subprocess.run([os.environ.get("FLINT_EMCC", "em++"), "-std=c++20", "-O3", "-w", "-include", RUNTIME, src,
+    r = subprocess.run([os.environ.get("FLINT_EMCC", "em++"), "-std=c++20", "-O3", "-w", "-include", RUNTIME,
+                        "-include", unidata.header(CACHE), src,
                         "-o", out, "-sALLOW_MEMORY_GROWTH=1", "-sSTACK_SIZE=8MB"] +
                        (["-sENVIRONMENT=node", "-sNODERAWFS=1"] if node else
                         ["-sMODULARIZE=1", "-sEXPORT_ES6=1", "-sEXPORTED_RUNTIME_METHODS=HEAPF64,HEAP64", "-sENVIRONMENT=web"]),
