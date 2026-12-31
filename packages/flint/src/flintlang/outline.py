@@ -312,15 +312,15 @@ def module_scope(stmts):
 class ModuleOutliner(Outliner):
     """Loops at the top level of a program, and in its top-level ifs (`if __name__ == "__main__":`).
 
-    The module's variables are globals, which other code can see while the loop runs, so on top of the
-    rules for a function's loops: no function, lambda, class or generator expression outside the loop reads
-    a name the loop assigns as a global (called mid-loop, it would see the old value); no name the loop
-    reads or assigns is declared global anywhere (a function could rebind it mid-loop); the loop rebinds no
-    import, def or class; the program never reaches its globals dynamically (globals(), vars(),
-    sys.modules, a __dict__); a name `del`eted later is an output; a loop may read the stdin only if
+    The module's variables are globals, which other code can see while the loop runs, so on top of the rules for
+    a function's loops: no function, lambda, class or generator expression outside the loop reads a name the
+    loop assigns as a global (called mid-loop, it would see the old value); no name the loop reads or assigns is
+    declared global anywhere (a function could rebind it mid-loop); the loop rebinds no import, def or class;
+    the program never reaches its globals dynamically (globals(), vars(), sys.modules, a __dict__); every
+    variable it assigns is an output, so it must be bound before the loop; a loop may read the stdin only if
     nothing else in the program does and it runs once. Inside the loop, a lambda may only be the key= of
-    sorted(), min(), max() or .sort(), and a generator expression only the argument of a builtin that uses
-    it up (sum(), any(), "".join(), ...): nothing that could run after the loop, seeing its variables.
+    sorted(), min(), max() or .sort(), and a generator expression only the argument of a builtin that uses it up
+    (sum(), any(), "".join(), ...): nothing that could run after the loop, seeing its variables.
     """
 
     def __init__(self, tree):
@@ -378,11 +378,13 @@ class ModuleOutliner(Outliner):
         q = super().qualifies(loop, bound, after)
         if q is None:
             return None
-        deleted = {t.id for stmts in after for s in stmts for n in ast.walk(s) if isinstance(n, ast.Delete)
-                   for t in n.targets if isinstance(t, ast.Name)}
-        if (deleted & names) - set(q[1]):
+        # Every module variable the loop assigns goes back to the module, not only those read later: any
+        # code can see the module's globals (a NameError's "Did you mean" suggestion, for one). So each
+        # must be bound before the loop, or a loop that runs zero times would bind it.
+        assigned = names & self.locals
+        if not assigned <= bound:
             return None
-        return q
+        return sorted(set(q[0]) | assigned), sorted(assigned)
 
 
 def outline_module(tree):

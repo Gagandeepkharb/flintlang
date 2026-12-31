@@ -3,6 +3,7 @@
 Each program runs under python3 and twice under `flint run` (compiling, then cached): stdout, stderr and the
 exit status must match. The report then says which top-level loops were outlined and how they ran.
 """
+import glob
 import json
 import os
 import subprocess
@@ -30,7 +31,7 @@ def flint_vs_python(tmp_path, src, stdin=""):
 
 
 def test_a_hot_top_level_loop_runs_natively(tmp_path):
-    loops = flint_vs_python(tmp_path, "import re\nwords = 'a bb ccc dddd'.split() * 1000\ntotal = 0\nlongest = ''\n"
+    loops = flint_vs_python(tmp_path, "import re\nwords = 'a bb ccc dddd'.split() * 1000\ntotal = 0\nlongest = w = ''\n"
                             "for w in words:\n    total += len(w)\n    if len(w) > len(longest):\n        longest = w\n"
                             "print(total, longest)\nn = i = 0\nwhile i < 100000:\n    n += i % 7\n    i += 1\n"
                             "print(n, i)\n")
@@ -38,7 +39,7 @@ def test_a_hot_top_level_loop_runs_natively(tmp_path):
 
 
 def test_loops_under_main_guard_with_break_and_else(tmp_path):
-    loops = flint_vs_python(tmp_path, "import re\nif __name__ == '__main__':\n    found = -1\n    for i in range(1000):\n"
+    loops = flint_vs_python(tmp_path, "import re\nif __name__ == '__main__':\n    found = i = -1\n    for i in range(1000):\n"
                             "        if i * i > 500:\n            found = i\n            break\n    else:\n"
                             "        found = -2\n    print(found)\n")
     assert loops == {4: "native"}
@@ -104,3 +105,28 @@ def test_an_exception_in_native_code_ends_like_python(tmp_path):
         got = subprocess.run([sys.executable, "-m", "flintlang", "run", str(p)], capture_output=True, text=True, env=env)
         assert (got.returncode, got.stdout) == (want.returncode, want.stdout) == (1, want.stdout)
         assert got.stderr.splitlines()[-1] == want.stderr.splitlines()[-1]
+
+
+# #34: a loop assigning globals nothing reads later (a NameError's "Did you mean" still sees them), and
+# `x |= ...` on a set another global name also holds.
+FUZZ = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "module_loops", "*.py")))
+
+
+@pytest.mark.parametrize("path", FUZZ, ids=[os.path.basename(p)[:-3] for p in FUZZ])
+def test_fuzz_programs_with_top_level_loops(tmp_path, path):
+    flint_vs_python(tmp_path, open(path, encoding="utf-8").read())
+
+
+def test_augmented_assignment_changes_a_container_in_place(tmp_path):
+    flint_vs_python(tmp_path, "import re\ns = {1, 2}\nt = s\nxs = [1, 2]\nys = xs\nfor i in range(3):\n"
+                    "    s |= {i + 10}\n    xs += [i]\nprint(sorted(t), ys)\ndef f(a, k):\n    for i in range(k):\n"
+                    "        a += [i]\n    return len(a)\nzs = [0]\nprint(f(zs, 3), zs)\n")
+
+
+def test_every_global_the_loop_assigns_is_bound_after_it(tmp_path):
+    # `i` and `total` are not bound before the loop, so it stays where it is: a loop that ran zero times
+    # would have to leave them unbound.
+    assert flint_vs_python(tmp_path, "import re\nfor i in range(3):\n    total = i\nprint(undefined_name)\n") == {}
+    # Bound before: outlined, and both come back to the module, read or not.
+    assert flint_vs_python(tmp_path, "import re\ni = total = 0\nfor i in range(30000):\n    total += i\n"
+                           "print(undefined_name)\n") == {3: "native"}

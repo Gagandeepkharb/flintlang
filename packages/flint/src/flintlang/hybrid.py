@@ -200,8 +200,9 @@ def mutated_params(fn, fns):
     return out
 
 
-def mutates_params(fn, tainted=None, fns=None, seen=None):
-    """True if fn may change a container named in `tainted` (default: all its parameters)."""
+def mutates_params(fn, tainted=None, fns=None, seen=None, inplace=frozenset()):
+    """True if fn may change a container named in `tainted` (default: all its parameters). Names in
+    `inplace` hold a list, set or dict, which `x += ...`, `x |= ...` and the like change in place."""
     seen = (seen or set()) | {fn.name}
     if fns:
         for n in ast.walk(fn):
@@ -210,9 +211,11 @@ def mutates_params(fn, tainted=None, fns=None, seen=None):
                 for i, a in enumerate(n.args):
                     if isinstance(a, ast.Name) and a.id in (tainted or {x.arg for x in fn.args.args}) \
                             and i < len(callee.args.args) \
-                            and mutates_params(callee, {callee.args.args[i].arg}, fns, seen):
+                            and mutates_params(callee, {callee.args.args[i].arg}, fns, seen,
+                                               {callee.args.args[i].arg} if a.id in inplace else frozenset()):
                         return True
     tainted = set(tainted) if tainted is not None else {a.arg for a in fn.args.args}
+    inplace = set(inplace)
     changed = True
     while changed:
         changed = False
@@ -222,7 +225,12 @@ def mutates_params(fn, tainted=None, fns=None, seen=None):
                     if isinstance(t, ast.Name) and t.id not in tainted:
                         tainted.add(t.id)
                         changed = True
+                    if isinstance(t, ast.Name) and n.value.id in inplace and t.id not in inplace:
+                        inplace.add(t.id)
+                        changed = True
     for n in ast.walk(fn):
+        if isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Name) and n.target.id in inplace:
+            return True
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in MUTATORS:
             if isinstance(n.func.value, ast.Name) and n.func.value.id in tainted:
                 return True
@@ -437,7 +445,9 @@ class Hybrid:
         fns = self.closure(name)
         by_name = {f.name: f for f in fns}
         # Only containers that come from Python matter: callees may change what the compiled code created itself.
-        if mutates_params(self.defs[name], None, by_name):
+        containers = {a.arg for a, t in zip(self.defs[name].args.args, sig)
+                      if t.split("[")[0] in ("list", "set", "dict")}  # `x |= ...` changes these in place
+        if mutates_params(self.defs[name], None, by_name, inplace=containers):
             return self.no(name, sig, f"{name}() changes a container it was given")
         for f in fns:
             if f.decorator_list:
