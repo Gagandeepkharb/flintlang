@@ -1,7 +1,7 @@
 {
  "python": "Python 3.13.18",
- "flint_commit": "5250c1d-dirty",
- "date": "2026-12-30",
+ "flint_commit": "547b95f",
+ "date": "2026-12-31",
  "scale": 10,
  "programs": [
   {
@@ -17,9 +17,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.4749,
-   "flint_s": 0.233,
-   "flint_cold_s": 2.7518,
+   "python_s": 0.5145,
+   "flint_s": 0.2425,
+   "flint_cold_s": 2.9623,
    "runs": 1,
    "reports": [],
    "mode": "native",
@@ -28,8 +28,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0429,
-   "flint_s_x1": 0.0302,
+   "python_s_x1": 0.0444,
+   "flint_s_x1": 0.0314,
    "rerun_why_scaled": []
   },
   {
@@ -45,9 +45,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0292,
-   "flint_s": 0.0323,
-   "flint_cold_s": 0.0366,
+   "python_s": 0.0295,
+   "flint_s": 0.0307,
+   "flint_cold_s": 0.0396,
    "runs": 1,
    "reports": [
     {
@@ -86,8 +86,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0189,
-   "flint_s_x1": 0.0225,
+   "python_s_x1": 0.02,
+   "flint_s_x1": 0.0212,
    "rerun_why_scaled": []
   },
   {
@@ -103,32 +103,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.1048,
-   "flint_s": 0.1085,
-   "flint_cold_s": 0.0982,
+   "python_s": 0.1052,
+   "flint_s": 0.1045,
+   "flint_cold_s": 0.12,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "bank_sim.py:21: a Python value meets a Flint float",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 20,
-       "sig": [
-        "float",
-        "float",
-        "int",
-        "float",
-        "float",
-        "list[float]",
-        "?",
-        "float",
-        "?"
-       ],
-       "how": "python: argument 7 is a Random"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -160,9 +143,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 1.2504,
-   "flint_s": 1.433,
-   "flint_cold_s": 1.2814,
+   "python_s": 1.2514,
+   "flint_s": 1.2565,
+   "flint_cold_s": 1.3467,
    "runs": 1,
    "reports": [
     {
@@ -199,9 +182,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 18.5652,
-   "flint_s": 18.6203,
-   "flint_cold_s": 0.9539,
+   "python_s": 19.0563,
+   "flint_s": 18.6195,
+   "flint_cold_s": 0.8643,
    "runs": 1,
    "reports": [
     {
@@ -252,8 +235,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.9451,
-   "flint_s_x1": 0.8131,
+   "python_s_x1": 0.8471,
+   "flint_s_x1": 0.827,
    "rerun_why_scaled": []
   },
   {
@@ -269,9 +252,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.2893,
-   "flint_s": 0.1578,
-   "flint_cold_s": 0.9477,
+   "python_s": 0.2876,
+   "flint_s": 0.153,
+   "flint_cold_s": 1.0297,
    "runs": 1,
    "reports": [
     {
@@ -315,8 +298,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0434,
-   "flint_s_x1": 0.0374,
+   "python_s_x1": 0.0442,
+   "flint_s_x1": 0.0371,
    "rerun_why_scaled": []
   },
   {
@@ -334,9 +317,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0244,
-   "flint_s": 0.0283,
-   "flint_cold_s": 0.6655,
+   "python_s": 0.0254,
+   "flint_s": 0.0296,
+   "flint_cold_s": 0.7292,
    "runs": 2,
    "reports": [],
    "mode": "native",
@@ -357,9 +340,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 1.1373,
-   "flint_s": 1.1142,
-   "flint_cold_s": 5.8177,
+   "python_s": 1.1012,
+   "flint_s": 1.1187,
+   "flint_cold_s": 6.2295,
    "runs": 1,
    "reports": [
     {
@@ -407,6 +390,20 @@
        "how": "python: argument 3 is a Random"
       },
       {
+       "function": "wins_at",
+       "loop_line": 35,
+       "sig": [
+        "list[list[int]]",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+       ],
+       "how": "python: a native call costs more than it saves (13.0 us native, 1.4 us in Python)"
+      },
+      {
        "function": "drop",
        "loop_line": null,
        "sig": [
@@ -422,7 +419,7 @@
        "sig": [
         "list[list[int]]"
        ],
-       "how": "python: a native call costs more than it saves (8.0 us native, 1.5 us in Python)"
+       "how": "python: a native call costs more than it saves (11.5 us native, 1.2 us in Python)"
       },
       {
        "function": "lookahead_bot",
@@ -444,7 +441,7 @@
        "function": "new_board",
        "loop_line": null,
        "sig": [],
-       "how": "python: a native call costs more than it saves (7.2 us native, 2.2 us in Python)"
+       "how": "python: a native call costs more than it saves (11.6 us native, 1.4 us in Python)"
       },
       {
        "function": "play",
@@ -474,7 +471,7 @@
         "int",
         "int"
        ],
-       "how": "native"
+       "how": "python: a native call costs more than it saves (17.2 us native, 3.3 us in Python)"
       }
      ]
     }
@@ -497,9 +494,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0284,
-   "flint_s": 0.0298,
-   "flint_cold_s": 0.8846,
+   "python_s": 0.029,
+   "flint_s": 0.0289,
+   "flint_cold_s": 0.8395,
    "runs": 1,
    "reports": [
     {
@@ -512,7 +509,7 @@
        "sig": [
         "str"
        ],
-       "how": "native"
+       "how": "python: a native call costs more than it saves (6.4 us native, 2.0 us in Python)"
       }
      ]
     }
@@ -529,7 +526,7 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0182,
+   "python_s_x1": 0.0171,
    "flint_s_x1": 0.0216,
    "rerun_why_scaled": []
   },
@@ -546,9 +543,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.116,
-   "flint_s": 0.1217,
-   "flint_cold_s": 0.047,
+   "python_s": 0.1141,
+   "flint_s": 0.119,
+   "flint_cold_s": 0.0457,
    "runs": 1,
    "reports": [
     {
@@ -570,7 +567,7 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0275,
+   "python_s_x1": 0.0272,
    "flint_s_x1": 0.0292,
    "rerun_why_scaled": []
   },
@@ -587,27 +584,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3022,
-   "flint_s": 0.3084,
-   "flint_cold_s": 0.0605,
+   "python_s": 0.2994,
+   "flint_s": 0.3256,
+   "flint_cold_s": 0.0601,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "country_summary.py:11: name __file__ is not defined",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 32,
-       "sig": [
-        "?",
-        "?",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 1 is a Counter"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -627,8 +612,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0455,
-   "flint_s_x1": 0.0476,
+   "python_s_x1": 0.0446,
+   "flint_s_x1": 0.0456,
    "rerun_why_scaled": []
   },
   {
@@ -644,43 +629,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0134,
-   "flint_s": 0.0171,
-   "flint_cold_s": 0.8433,
+   "python_s": 0.0136,
+   "flint_s": 0.0153,
+   "flint_cold_s": 0.0382,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "toposort.py:44: type mismatch: int vs str",
      "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 44,
-       "sig": [
-        "int",
-        "dict[str, int]",
-        "set[str]"
-       ],
-       "how": "python: line 45: reads global color (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 50,
-       "sig": [
-        "list[list[str]]"
-       ],
-       "how": "native"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 9,
-       "sig": [
-        "?",
-        "?",
-        "str"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      },
       {
        "function": "visit",
        "loop_line": 28,
@@ -740,25 +697,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.025,
-   "flint_s": 0.0265,
-   "flint_cold_s": 0.0354,
+   "python_s": 0.0243,
+   "flint_s": 0.0263,
+   "flint_cold_s": 0.0381,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "best3of6.py:7: sorted() of a Python value is not in Flint v0",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 11,
-       "sig": [
-        "?",
-        "int"
-       ],
-       "how": "python: argument 1 is a Counter"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -795,9 +742,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0867,
-   "flint_s": 0.0819,
-   "flint_cold_s": 1.0507,
+   "python_s": 0.0777,
+   "flint_s": 0.0774,
+   "flint_cold_s": 1.1287,
    "runs": 1,
    "reports": [
     {
@@ -810,7 +757,7 @@
        "sig": [
         "int"
        ],
-       "how": "python: a native call costs more than it saves (4.2 us native, 1.5 us in Python)"
+       "how": "native"
       },
       {
        "function": "main",
@@ -841,8 +788,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0278,
-   "flint_s_x1": 0.0274,
+   "python_s_x1": 0.0273,
+   "flint_s_x1": 0.0289,
    "rerun_why_scaled": []
   },
   {
@@ -858,45 +805,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3125,
-   "flint_s": 0.3079,
-   "flint_cold_s": 0.3202,
+   "python_s": 0.3052,
+   "flint_s": 0.3044,
+   "flint_cold_s": 0.3148,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "epidemic.py:0: uses Python libraries",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 12,
-       "sig": [
-        "int",
-        "int",
-        "?"
-       ],
-       "how": "python: argument 3 is a ndarray"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 17,
-       "sig": [
-        "int",
-        "int",
-        "int",
-        "int",
-        "float",
-        "int",
-        "int",
-        "?",
-        "int",
-        "int",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 8 is a ndarray"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -928,9 +845,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.2443,
-   "flint_s": 0.251,
-   "flint_cold_s": 0.0592,
+   "python_s": 0.2617,
+   "flint_s": 0.246,
+   "flint_cold_s": 0.1344,
    "runs": 1,
    "reports": [
     {
@@ -970,8 +887,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0427,
-   "flint_s_x1": 0.0437,
+   "python_s_x1": 0.0419,
+   "flint_s_x1": 0.0439,
    "rerun_why_scaled": []
   },
   {
@@ -997,9 +914,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.131,
-   "flint_s": 0.1481,
-   "flint_cold_s": 1.2629,
+   "python_s": 0.126,
+   "flint_s": 0.1386,
+   "flint_cold_s": 1.2393,
    "runs": 6,
    "reports": [
     {
@@ -1077,36 +994,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0446,
-   "flint_s": 0.0481,
-   "flint_cold_s": 0.0355,
+   "python_s": 0.0441,
+   "flint_s": 0.0449,
+   "flint_cold_s": 0.0347,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "cheapest_to_lhr.py:7: name __file__ is not defined",
      "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 23,
-       "sig": [
-        "dict[str, float]",
-        "?",
-        "list[tuple[float, str]]",
-        "?"
-       ],
-       "how": "python: argument 2 is an empty dict"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 41,
-       "sig": [
-        "str",
-        "dict[str, float]",
-        "int"
-       ],
-       "how": "python: line 44: reads global nxt (a dict, which native code may not share with Python); only int, float, str and bool globals, and tuples of them, reach native code"
-      },
       {
        "function": "route",
        "loop_line": 35,
@@ -1149,8 +1045,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0187,
-   "flint_s_x1": 0.02,
+   "python_s_x1": 0.0177,
+   "flint_s_x1": 0.0186,
    "rerun_why_scaled": []
   },
   {
@@ -1166,9 +1062,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0158,
-   "flint_s": 0.0173,
-   "flint_cold_s": 1.0116,
+   "python_s": 0.0137,
+   "flint_s": 0.0189,
+   "flint_cold_s": 1.0535,
    "runs": 1,
    "reports": [
     {
@@ -1226,26 +1122,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0246,
-   "flint_s": 0.0264,
-   "flint_cold_s": 0.0381,
+   "python_s": 0.0226,
+   "flint_s": 0.0247,
+   "flint_cold_s": 0.0359,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "recommend.py:14: open(encoding=...) is not in Flint v0",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 20,
-       "sig": [
-        "?",
-        "int",
-        "int"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -1265,8 +1150,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0244,
-   "flint_s_x1": 0.0252,
+   "python_s_x1": 0.0222,
+   "flint_s_x1": 0.0236,
    "rerun_why_scaled": []
   },
   {
@@ -1282,9 +1167,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0448,
-   "flint_s": 0.0476,
-   "flint_cold_s": 0.7518,
+   "python_s": 0.0433,
+   "flint_s": 0.0459,
+   "flint_cold_s": 0.8437,
    "runs": 1,
    "reports": [
     {
@@ -1297,7 +1182,7 @@
        "sig": [
         "float"
        ],
-       "how": "python: a native call costs more than it saves (2.4 us native, 0.5 us in Python)"
+       "how": "python: a native call costs more than it saves (8.1 us native, 2.2 us in Python)"
       },
       {
        "function": "main",
@@ -1314,8 +1199,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0366,
-   "flint_s_x1": 0.0367,
+   "python_s_x1": 0.0343,
+   "flint_s_x1": 0.0363,
    "rerun_why_scaled": []
   },
   {
@@ -1331,9 +1216,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 3.8024,
-   "flint_s": 3.8049,
-   "flint_cold_s": 0.4119,
+   "python_s": 3.6991,
+   "flint_s": 3.7802,
+   "flint_cold_s": 0.4141,
    "runs": 1,
    "reports": [
     {
@@ -1371,15 +1256,6 @@
         "dict[str, int]"
        ],
        "how": "python: argument 3 is a bytearray"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 69,
-       "sig": [
-        "dict[int, str]",
-        "?"
-       ],
-       "how": "python: argument 2 is a Counter"
       },
       {
        "function": "build_codes",
@@ -1428,8 +1304,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.3822,
-   "flint_s_x1": 0.394,
+   "python_s_x1": 0.3907,
+   "flint_s_x1": 0.3895,
    "rerun_why_scaled": []
   },
   {
@@ -1445,55 +1321,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.9743,
-   "flint_s": 1.0291,
-   "flint_cold_s": 0.1378,
+   "python_s": 1.0402,
+   "flint_s": 1.0416,
+   "flint_cold_s": 0.1406,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "generate_invoices.py:14: lambda is only allowed as key= or as the function given to map()",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 24,
-       "sig": [
-        "?",
-        "dict[int, dict[str, int]]",
-        "list[dict[str, str]]"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 33,
-       "sig": [
-        "?"
-       ],
-       "how": "python: argument 1 is a PosixPath"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 37,
-       "sig": [
-        "?",
-        "?",
-        "dict[int, dict[str, int]]",
-        "?",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 59,
-       "sig": [
-        "?"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -1538,8 +1374,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0976,
-   "flint_s_x1": 0.1049,
+   "python_s_x1": 0.1021,
+   "flint_s_x1": 0.1008,
    "rerun_why_scaled": []
   },
   {
@@ -1555,9 +1391,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0461,
-   "flint_s": 0.0209,
-   "flint_cold_s": 0.8126,
+   "python_s": 0.0449,
+   "flint_s": 0.0203,
+   "flint_cold_s": 0.9538,
    "runs": 1,
    "reports": [],
    "mode": "native",
@@ -1578,9 +1414,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3984,
-   "flint_s": 0.3908,
-   "flint_cold_s": 0.0812,
+   "python_s": 0.3856,
+   "flint_s": 0.3852,
+   "flint_cold_s": 0.0757,
    "runs": 1,
    "reports": [
     {
@@ -1636,8 +1472,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0541,
-   "flint_s_x1": 0.0546,
+   "python_s_x1": 0.0502,
+   "flint_s_x1": 0.0513,
    "rerun_why_scaled": []
   },
   {
@@ -1653,46 +1489,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0324,
-   "flint_s": 0.0408,
-   "flint_cold_s": 0.9124,
+   "python_s": 0.0308,
+   "flint_s": 0.0323,
+   "flint_cold_s": 0.0518,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "ladder.py:28: type mismatch: none vs str",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 11,
-       "sig": [
-        "str",
-        "str",
-        "set[str]",
-        "str"
-       ],
-       "how": "native"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 17,
-       "sig": [
-        "?",
-        "set[str]"
-       ],
-       "how": "python: argument 1 is an empty dict"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 23,
-       "sig": [
-        "dict[str, list[str]]",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 2 is a dict holding None"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -1739,9 +1544,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 1.0525,
-   "flint_s": 1.1063,
-   "flint_cold_s": 0.965,
+   "python_s": 1.0336,
+   "flint_s": 1.0946,
+   "flint_cold_s": 1.0778,
    "runs": 1,
    "reports": [
     {
@@ -1795,8 +1600,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0911,
-   "flint_s_x1": 0.0966,
+   "python_s_x1": 0.0921,
+   "flint_s_x1": 0.0982,
    "rerun_why_scaled": []
   },
   {
@@ -1812,9 +1617,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 18.7079,
-   "flint_s": 1.2908,
-   "flint_cold_s": 3.2651,
+   "python_s": 18.5403,
+   "flint_s": 1.2758,
+   "flint_cold_s": 3.2484,
    "runs": 1,
    "reports": [
     {
@@ -1865,25 +1670,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.4676,
-   "flint_s": 0.467,
-   "flint_cold_s": 0.0771,
+   "python_s": 0.4484,
+   "flint_s": 0.4728,
+   "flint_cold_s": 0.0799,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "fines.py:16: a Python value meets a Flint str",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 32,
-       "sig": [
-        "?",
-        "?"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -1903,8 +1698,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0644,
-   "flint_s_x1": 0.0647,
+   "python_s_x1": 0.0638,
+   "flint_s_x1": 0.0644,
    "rerun_why_scaled": []
   },
   {
@@ -1920,9 +1715,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.1132,
-   "flint_s": 0.0639,
-   "flint_cold_s": 1.8591,
+   "python_s": 0.1134,
+   "flint_s": 0.0618,
+   "flint_cold_s": 1.9351,
    "runs": 1,
    "reports": [
     {
@@ -1978,26 +1773,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0238,
-   "flint_s": 0.0262,
-   "flint_cold_s": 0.04,
+   "python_s": 0.0248,
+   "flint_s": 0.0235,
+   "flint_cold_s": 0.0403,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "check_links.py:10: sorted() of a Python value is not in Flint v0",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 10,
-       "sig": [
-        "?",
-        "int",
-        "?"
-       ],
-       "how": "python: argument 1 is a Pattern"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -2024,9 +1808,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3915,
-   "flint_s": 0.3772,
-   "flint_cold_s": 0.0864,
+   "python_s": 0.3844,
+   "flint_s": 0.4033,
+   "flint_cold_s": 0.0812,
    "runs": 1,
    "reports": [
     {
@@ -2065,8 +1849,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0646,
-   "flint_s_x1": 0.0595,
+   "python_s_x1": 0.0553,
+   "flint_s_x1": 0.0588,
    "rerun_why_scaled": []
   },
   {
@@ -2082,9 +1866,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.4589,
-   "flint_s": 0.4715,
-   "flint_cold_s": 1.3586,
+   "python_s": 0.4676,
+   "flint_s": 0.5031,
+   "flint_cold_s": 1.3866,
    "runs": 1,
    "reports": [
     {
@@ -2135,9 +1919,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0154,
-   "flint_s": 0.0167,
-   "flint_cold_s": 0.0324,
+   "python_s": 0.0173,
+   "flint_s": 0.02,
+   "flint_cold_s": 0.0383,
    "runs": 1,
    "reports": [
     {
@@ -2173,9 +1957,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.7357,
-   "flint_s": 0.1913,
-   "flint_cold_s": 0.8326,
+   "python_s": 0.7591,
+   "flint_s": 0.1839,
+   "flint_cold_s": 0.9317,
    "runs": 1,
    "reports": [],
    "mode": "native",
@@ -2184,8 +1968,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0796,
-   "flint_s_x1": 0.0296,
+   "python_s_x1": 0.0814,
+   "flint_s_x1": 0.0287,
    "rerun_why_scaled": []
   },
   {
@@ -2201,9 +1985,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0175,
-   "flint_s": 0.0186,
-   "flint_cold_s": 0.0373,
+   "python_s": 0.03,
+   "flint_s": 0.0181,
+   "flint_cold_s": 0.0386,
    "runs": 1,
    "reports": [
     {
@@ -2246,9 +2030,9 @@
    ],
    "deterministic": false,
    "identical": true,
-   "python_s": 0.7742,
-   "flint_s": 0.746,
-   "flint_cold_s": 0.7696,
+   "python_s": 0.768,
+   "flint_s": 0.7437,
+   "flint_cold_s": 0.7687,
    "runs": 1,
    "reports": [
     {
@@ -2301,9 +2085,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 1.6301,
-   "flint_s": 1.597,
-   "flint_cold_s": 2.6941,
+   "python_s": 1.652,
+   "flint_s": 1.6023,
+   "flint_cold_s": 2.9262,
    "runs": 1,
    "reports": [
     {
@@ -2360,35 +2144,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.4723,
-   "flint_s": 0.4577,
-   "flint_cold_s": 0.0783,
+   "python_s": 0.4749,
+   "flint_s": 0.4777,
+   "flint_cold_s": 0.0786,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "payroll.py:12: open(encoding=...) is not in Flint v0",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 12,
-       "sig": [
-        "str",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 2 is an empty dict"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 16,
-       "sig": [
-        "str",
-        "?"
-       ],
-       "how": "python: argument 2 is a defaultdict"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -2413,8 +2177,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.065,
-   "flint_s_x1": 0.0667,
+   "python_s_x1": 0.0632,
+   "flint_s_x1": 0.065,
    "rerun_why_scaled": []
   },
   {
@@ -2430,9 +2194,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0225,
-   "flint_s": 0.0222,
-   "flint_cold_s": 0.0566,
+   "python_s": 0.022,
+   "flint_s": 0.0248,
+   "flint_cold_s": 0.0631,
    "runs": 1,
    "reports": [
     {
@@ -2492,9 +2256,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.7069,
-   "flint_s": 0.6819,
-   "flint_cold_s": 0.1059,
+   "python_s": 0.7072,
+   "flint_s": 0.6756,
+   "flint_cold_s": 0.1063,
    "runs": 1,
    "reports": [
     {
@@ -2532,8 +2296,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0825,
-   "flint_s_x1": 0.0843,
+   "python_s_x1": 0.0834,
+   "flint_s_x1": 0.0861,
    "rerun_why_scaled": []
   },
   {
@@ -2550,20 +2314,14 @@
    "deterministic": true,
    "identical": true,
    "python_s": 0.1711,
-   "flint_s": 0.1723,
-   "flint_cold_s": 0.1909,
+   "flint_s": 0.1707,
+   "flint_cold_s": 0.189,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "queens.py:8: nested functions are not in Flint v0",
      "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 23,
-       "sig": [],
-       "how": "python: line 26: nested functions are not in Flint v0"
-      },
       {
        "function": "count",
        "loop_line": null,
@@ -2604,39 +2362,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3336,
-   "flint_s": 0.3185,
-   "flint_cold_s": 0.0584,
+   "python_s": 0.3359,
+   "flint_s": 0.343,
+   "flint_cold_s": 0.0622,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "ratelimit.py:13: name float is not defined",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 31,
-       "sig": [
-        "?",
-        "list[tuple[float, str]]",
-        "?",
-        "?",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 1 is a Namespace"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 46,
-       "sig": [
-        "?",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 1 is a Namespace"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -2662,7 +2396,7 @@
    "scale": 10,
    "identical_scaled": true,
    "python_s_x1": 0.0478,
-   "flint_s_x1": 0.0477,
+   "flint_s_x1": 0.0479,
    "rerun_why_scaled": []
   },
   {
@@ -2678,25 +2412,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0269,
-   "flint_s": 0.0285,
-   "flint_cold_s": 1.1066,
+   "python_s": 0.0263,
+   "flint_s": 0.0275,
+   "flint_cold_s": 1.2508,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "reconcile.py:29: map() takes int, float, str, a lambda or a top-level def",
      "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 36,
-       "sig": [
-        "?",
-        "?",
-        "int"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      },
       {
        "function": "load",
        "loop_line": null,
@@ -2740,8 +2464,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0176,
-   "flint_s_x1": 0.0198,
+   "python_s_x1": 0.0169,
+   "flint_s_x1": 0.0214,
    "rerun_why_scaled": []
   },
   {
@@ -2757,34 +2481,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.2945,
-   "flint_s": 0.2943,
-   "flint_cold_s": 0.0587,
+   "python_s": 0.2924,
+   "flint_s": 0.2906,
+   "flint_cold_s": 0.0595,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "analyze_reviews.py:11: defaultdict factory must be int, float, str, list or set",
-     "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 23,
-       "sig": [
-        "?",
-        "?"
-       ],
-       "how": "python: argument 1 is a defaultdict"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 31,
-       "sig": [
-        "dict[str, float]",
-        "?"
-       ],
-       "how": "python: argument 2 is a defaultdict"
-      }
-     ]
+     "functions": []
     }
    ],
    "mode": "hybrid",
@@ -2814,8 +2519,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0455,
-   "flint_s_x1": 0.0467,
+   "python_s_x1": 0.0431,
+   "flint_s_x1": 0.0451,
    "rerun_why_scaled": []
   },
   {
@@ -2833,9 +2538,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.7422,
-   "flint_s": 0.6984,
-   "flint_cold_s": 0.1289,
+   "python_s": 0.6969,
+   "flint_s": 0.7317,
+   "flint_cold_s": 0.1298,
    "runs": 2,
    "reports": [
     {
@@ -2927,8 +2632,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.1012,
-   "flint_s_x1": 0.1038,
+   "python_s_x1": 0.0987,
+   "flint_s_x1": 0.1021,
    "rerun_why_scaled": []
   },
   {
@@ -2944,9 +2649,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.2191,
-   "flint_s": 0.2294,
-   "flint_cold_s": 0.0553,
+   "python_s": 0.2195,
+   "flint_s": 0.2304,
+   "flint_cold_s": 0.0565,
    "runs": 1,
    "reports": [
     {
@@ -2987,8 +2692,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0373,
-   "flint_s_x1": 0.0393,
+   "python_s_x1": 0.0385,
+   "flint_s_x1": 0.0387,
    "rerun_why_scaled": []
   },
   {
@@ -3004,9 +2709,9 @@
    ],
    "deterministic": false,
    "identical": true,
-   "python_s": 13.1424,
-   "flint_s": 10.2578,
-   "flint_cold_s": 1.6073,
+   "python_s": 12.5547,
+   "flint_s": 10.2147,
+   "flint_cold_s": 1.5737,
    "runs": 1,
    "reports": [
     {
@@ -3078,8 +2783,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.9275,
-   "flint_s_x1": 0.7459,
+   "python_s_x1": 0.9249,
+   "flint_s_x1": 0.746,
    "rerun_why_scaled": []
   },
   {
@@ -3095,9 +2800,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 12.3956,
-   "flint_s": 2.5843,
-   "flint_cold_s": 3.5134,
+   "python_s": 12.3132,
+   "flint_s": 2.5283,
+   "flint_cold_s": 3.75,
    "runs": 1,
    "reports": [],
    "mode": "native",
@@ -3118,9 +2823,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0131,
-   "flint_s": 0.0179,
-   "flint_cold_s": 1.5399,
+   "python_s": 0.012,
+   "flint_s": 0.0172,
+   "flint_cold_s": 1.6105,
    "runs": 1,
    "reports": [
     {
@@ -3168,9 +2873,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3376,
-   "flint_s": 0.3383,
-   "flint_cold_s": 0.067,
+   "python_s": 0.3455,
+   "flint_s": 0.3417,
+   "flint_cold_s": 0.0641,
    "runs": 1,
    "reports": [
     {
@@ -3183,14 +2888,6 @@
        "sig": [
         "?",
         "str"
-       ],
-       "how": "python: argument 1 is an empty list"
-      },
-      {
-       "function": "<module>",
-       "loop_line": 6,
-       "sig": [
-        "?"
        ],
        "how": "python: argument 1 is an empty list"
       },
@@ -3233,8 +2930,8 @@
    ],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0432,
-   "flint_s_x1": 0.0456,
+   "python_s_x1": 0.0421,
+   "flint_s_x1": 0.0425,
    "rerun_why_scaled": []
   },
   {
@@ -3250,9 +2947,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3187,
-   "flint_s": 0.3224,
-   "flint_cold_s": 0.3395,
+   "python_s": 0.3194,
+   "flint_s": 0.3201,
+   "flint_cold_s": 0.3418,
    "runs": 1,
    "reports": [
     {
@@ -3314,9 +3011,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0612,
-   "flint_s": 0.065,
-   "flint_cold_s": 0.0445,
+   "python_s": 0.0582,
+   "flint_s": 0.0586,
+   "flint_cold_s": 0.0401,
    "runs": 1,
    "reports": [
     {
@@ -3359,8 +3056,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0235,
-   "flint_s_x1": 0.0248,
+   "python_s_x1": 0.0214,
+   "flint_s_x1": 0.0231,
    "rerun_why_scaled": []
   },
   {
@@ -3390,9 +3087,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.1575,
-   "flint_s": 0.1719,
-   "flint_cold_s": 0.2285,
+   "python_s": 0.1571,
+   "flint_s": 0.1604,
+   "flint_cold_s": 0.2237,
    "runs": 8,
    "reports": [
     {
@@ -3492,27 +3189,15 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 6.4521,
-   "flint_s": 6.2212,
-   "flint_cold_s": 6.298,
+   "python_s": 6.2462,
+   "flint_s": 6.3611,
+   "flint_cold_s": 6.2846,
    "runs": 1,
    "reports": [
     {
      "rerun_why": null,
      "hybrid_why": "tsp.py:6: open(encoding=...) is not in Flint v0",
      "functions": [
-      {
-       "function": "<module>",
-       "loop_line": 66,
-       "sig": [
-        "float",
-        "float",
-        "int",
-        "?",
-        "?"
-       ],
-       "how": "python: argument 4 is a Generator"
-      },
       {
        "function": "nn",
        "loop_line": 16,
@@ -3608,9 +3293,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.0985,
-   "flint_s": 0.0999,
-   "flint_cold_s": 0.0536,
+   "python_s": 0.0922,
+   "flint_s": 0.0948,
+   "flint_cold_s": 0.0571,
    "runs": 1,
    "reports": [
     {
@@ -3641,8 +3326,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0272,
-   "flint_s_x1": 0.0303,
+   "python_s_x1": 0.0297,
+   "flint_s_x1": 0.0291,
    "rerun_why_scaled": []
   },
   {
@@ -3660,9 +3345,9 @@
    ],
    "deterministic": true,
    "identical": true,
-   "python_s": 0.3994,
-   "flint_s": 0.402,
-   "flint_cold_s": 0.1005,
+   "python_s": 0.3847,
+   "flint_s": 0.396,
+   "flint_cold_s": 0.1011,
    "runs": 2,
    "reports": [
     {
@@ -3732,8 +3417,8 @@
    "static": [],
    "scale": 10,
    "identical_scaled": true,
-   "python_s_x1": 0.0764,
-   "flint_s_x1": 0.0782,
+   "python_s_x1": 0.0734,
+   "flint_s_x1": 0.0767,
    "rerun_why_scaled": []
   }
  ]
