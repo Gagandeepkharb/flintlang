@@ -6,6 +6,8 @@ same version. The rule behind most entries: every observable difference from CPy
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 
 - **Non-ASCII text compiles natively**, with CPython's semantics. Native strings are UTF-8 (valid,
@@ -20,6 +22,14 @@ same version. The rule behind most entries: every observable difference from CPy
   surrogate, other codecs, invalid UTF-8 input, and non-ASCII text when Python's stream or file
   encoding is not UTF-8.
 - `make fuzz` generates non-ASCII text, and reports programs that compiled but reran in CPython.
+- `flint run` is close to python3 even when little compiles natively. A cached program starts
+  without importing the compiler. Wrappers step aside for functions that stay in CPython, tiny
+  native calls that are slower than Python are timed and dropped, and a program whose native code
+  doesn't pay for itself runs in plain CPython next time. On the scoreboard's 57 agent-written
+  programs the median went from 0.85x to 0.99x of python3 (geomean 0.87x to 1.14x).
+- `adoption/SCOREBOARD.md` and `make scoreboard`: how much of 57 programs Claude wrote runs
+  natively, how fast, and why the rest falls back. `FLINT_REPORT_JSON=path` writes the reasons as JSON.
+- Tuples in `x in (...)` compile natively; `next(f)` on an open file is native.
 
 ### Fixed
 
@@ -30,11 +40,22 @@ same version. The rule behind most entries: every observable difference from CPy
 - `ord()` of a str of another length gives Python's message; `b[i]` out of range says "index out of
   range"; `s[::0]` raises ValueError instead of looping.
 - A str position or width that may be a float runs in CPython instead of failing to compile.
-
 - Hybrid mode: a loop that assigns a variable only on some iterations, or that ran zero times, no longer
   raises `UnboundLocalError` when the loop is outlined; the variable keeps its value from before the loop.
 - `flint build` and `flint emit` on a missing file or a directory print one line, like `python3`, and
   exit 2 instead of showing a traceback (#24, by @Gagandeepkharb).
+- Loop outlining no longer breaks nested functions, lambdas or `nonlocal` (NameError, or a lambda
+  seeing a stale value) (#26).
+- Top-level loops: every module variable they assign is kept, and in-place `+=`/`|=` on a list, set
+  or dict that another name shares now stays in CPython (#34).
+- A chained comparison evaluates each operand once (#29); `str.format` evaluates a reused argument
+  once (#33).
+- `x in [x]` for a NaN matches CPython's identity check (#30).
+- Reading or writing a closed file raises CPython's error (#31).
+- A function the C++ backend rejects is remembered, so it isn't rebuilt on every run (#27); a
+  compiler that can't start or write temp files is never remembered as a rejection. Any unexpected
+  error inside the compiler makes the function run in CPython instead of crashing.
+
 
 ## [0.1.1] - 2026-12-29
 
