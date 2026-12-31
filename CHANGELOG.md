@@ -6,6 +6,8 @@ same version. The rule behind most entries: every observable difference from CPy
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 
 - `flint advise app.py [args]` runs the program as `flint run` would, then lists, slowest first, each
@@ -15,11 +17,6 @@ same version. The rule behind most entries: every observable difference from CPy
   tests check.
 - The Claude Code plugin's skill and session hook tell Claude to run `flint advise` after writing a
   program that does real work, apply its fixes to the hot code, and check the output is unchanged.
-
-## [0.2.0] - 2026-12-31
-
-### Added
-
 - **Non-ASCII text compiles natively**, with CPython's semantics. Native strings are UTF-8 (valid,
   checked where text enters); `len`, indexing, slicing, iteration, `find` positions, widths and
   padding count code points, with a cached index for long strings, and ASCII text keeps the byte
@@ -42,6 +39,11 @@ same version. The rule behind most entries: every observable difference from CPy
 - Tuples in `x in (...)` compile natively; `next(f)` on an open file is native.
 
 ### Fixed
+
+- Under g++, tuple and dict literals evaluate their elements left to right, as Python does (C++ leaves
+  a constructor's argument order unspecified, and g++ runs it right to left) (#35).
+- Native code that hands a list, set, deque or dict to Python code, as an argument or stored on a
+  Python object, runs in CPython. Python only gets a copy, so `random.shuffle(xs)` was lost (#36).
 
 - `sys.stdin` keeps `\r` as it is, as Python's does (only files translate newlines).
 - Source files are read as Python reads them (UTF-8, or the coding line), whatever the locale.
