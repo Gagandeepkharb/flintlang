@@ -852,10 +852,19 @@ def revise_one(name, a, py, src, cache):
                "--permission-mode", "bypassPermissions", "--max-budget-usd", str(a.max_per_task)]
         t0 = time.time()
         try:
-            res = json.loads(subprocess.run(cmd, cwd=d, env=env, capture_output=True, text=True, timeout=1200).stdout or "{}")
-        except (subprocess.TimeoutExpired, json.JSONDecodeError):
-            res = {}
+            stdout = subprocess.run(cmd, cwd=d, env=env, capture_output=True, text=True, timeout=1200).stdout
+        except subprocess.TimeoutExpired as e:
+            stdout = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+        res = {}
+        for line in reversed(stdout.splitlines()):  # the result object, whatever else was printed before it
+            try:
+                res = json.loads(line)
+                break
+            except json.JSONDecodeError:
+                continue
         out.update(cost=round(res.get("total_cost_usd") or 0, 4), turns=res.get("num_turns"), wall=round(time.time() - t0, 1))
+        if "total_cost_usd" not in res:
+            out["cost_unknown"] = f"no result from claude -p (capped at ${a.max_per_task} by --max-budget-usd)"
         with _spent_lock:
             _spent[0] += out["cost"]
         with open(os.path.join(d, rel), encoding="utf-8", errors="replace") as f:
@@ -930,11 +939,13 @@ def cmd_revise_table(a):
     # Over the same programs before and after: those timed in both, the revision's output identical.
     both = sorted(before["timed"] & after["timed"])
     cost = sum(r.get("cost", 0) for r in recs.values())
+    unknown = sum(bool(r.get("cost_unknown")) for r in recs.values())
     out = []
     w = out.append
     w(f"Measured {after['board']['date']}: Flint `{after['board']['flint_commit']}`, {after['board']['python']}, "
       f"{n} programs; revisions by `claude -p` ({', '.join(sorted({r['model'] for r in recs.values()}))}), "
-      f"${cost:.2f} in model calls.")
+      f"${cost:.2f} in model calls" + (f", plus {unknown} whose cost `claude -p` did not report (at most $0.30 each)"
+                                         if unknown else "") + ".")
     w("")
     w("| | before (as the agent wrote it) | after `flint advise` and one revision |")
     w("|---|---|---|")
