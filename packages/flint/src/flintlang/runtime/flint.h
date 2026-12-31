@@ -303,7 +303,10 @@ inline void check_text(const char* p, i64 n, const char* where) {
 constexpr i64 CP_SHORT = 64;  // strings up to this many bytes are scanned; longer ones are indexed once
 struct CpIdx { const char* p = nullptr; i64 n = -1, cps = 0; uint32_t gen = 0; std::vector<i64> off; };  // off[k]: byte of code point 64k
 inline CpIdx g_cpx[512];
-// In an extension, strings viewed from Python are freed after each call, so a call starts a new generation.
+// Strings from Python are views only when they are ASCII, and an ASCII string's entry (cps == n, no offsets)
+// is right for any ASCII string, so a view freed after a call can't leave a wrong entry; non-ASCII text
+// from Python is copied and never freed (from_py). So entries survive across calls, and a native function
+// called in a loop with the same long text doesn't rebuild its index each time.
 inline uint32_t g_cpgen = 0;
 // A string's memory never changes once made (and is never freed), so its address and length name it.
 inline CpIdx& cp_entry(Str s) {
@@ -1056,10 +1059,15 @@ template <class T> struct Deque {
 };
 template <class T> Deque<T> deque_from(const List<T>& l) { Deque<T> r; r.d->v.assign(l.v->begin(), l.v->end()); return r; }
 
+// An iterator is shared like a Python object: a copy (b = a, a tuple or list holding it, an argument)
+// advances the same position, so `next(b)` after `next(a)` moves on, as in Python.
 template <class T> struct Iter {
   List<T> l;
-  i64 i = 0;
-  T next() { if (i >= l.size()) die("StopIteration", ""); return (*l.v)[i++]; }  // no message, as in Python
+  Rc<i64> p = Rc<i64>::make();
+  Iter() = default;
+  Iter(List<T> l_, i64 i) : l(l_) { *p = i; }
+  bool more() const { return *p < l.size(); }
+  T next() const { if (*p >= l.size()) die("StopIteration", ""); return (*l.v)[(*p)++]; }  // no message, as in Python
 };
 
 // ---------- len, truthiness, membership
