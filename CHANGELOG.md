@@ -6,6 +6,14 @@ same version. The rule behind most entries: every observable difference from CPy
 
 ## [Unreleased]
 
+### Added
+
+- `flint advise app.py [args]` runs the program as `flint run` would, then lists, slowest first, each
+  function or loop that stayed in CPython: where it is, Flint's exact reason, and a rewrite recipe
+  that compiles natively without changing the output (`--json` for agents, `-o FILE`). Recipes are
+  one table keyed by fallback reason (`flintlang/advise.py`), with an example reason each that the
+  tests check.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

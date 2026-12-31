@@ -9,6 +9,7 @@ clang++ or g++ at -O2, using a cached precompiled header with clang++.
 
   flint build main.py -o prog     compile
   flint run main.py [args]        compile (cached) and run
+  flint advise main.py [args]     run it, then say how to rewrite its hot code so it compiles (--json)
   flint emit main.py              print the generated C++
   flint build main.py --web -o app.js   WebAssembly for the browser (@export functions)
   flint init [dir]                make Claude Code write Flint in that project
@@ -4312,6 +4313,9 @@ def save_memo(memo, what):
 def main(argv):
     if argv and argv[0] == "init":
         return init(argv[1] if len(argv) > 1 else ".")
+    if argv and argv[0] == "advise":
+        from flintlang import advise
+        return advise.main(argv[1:])
     if len(argv) < 2 or argv[0] not in ("build", "run", "emit"):
         sys.stdout.write(__doc__)
         return 2

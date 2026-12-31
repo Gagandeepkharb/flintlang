@@ -36,6 +36,7 @@ SAMPLES = 8       # timed calls each way, native and Python, for a function whos
 CHEAP = 50e-6     # a native call quicker than this (in seconds) may cost more in the wrapper than it saves
 PAYOFF = 20       # native code assumed at most this many times faster, when weighing it against hybrid's setup
 REPORT_JSON = os.environ.get("FLINT_REPORT_JSON")
+EXPLAIN = REPORT or bool(REPORT_JSON)  # record why each call ran in Python (flint advise sets it too)
 
 
 def compiler():
@@ -574,7 +575,7 @@ class Hybrid:
             t0 = perf_counter() if trials else 0.0
             sig = tuple(map(type_sig, args))
             if None in sig:
-                if REPORT or REPORT_JSON:
+                if EXPLAIN:
                     i = sig.index(None)
                     shown = tuple(s or "?" for s in sig)
                     if (name, shown) not in hybrid.report:
@@ -688,7 +689,8 @@ def jit_report():
     return {(m, name, sig): how for m, h in _modules.items() for (name, sig), how in h.report.items()}
 
 
-def main(argv):
+def main(argv, done=None):
+    """Runs the program at argv[0] in hybrid mode; `done(h)`, if given, gets the Hybrid object when it ends."""
     path = os.path.abspath(argv[0])  # CPython runs a script under its absolute path (tracebacks, __file__)
     if REPORT and os.environ.get("FLINT_RERUN_WHY"):
         sys.stderr.write(f"flint: the native build stopped before any output ({os.environ['FLINT_RERUN_WHY']}); "
@@ -742,6 +744,8 @@ def main(argv):
     try:
         exec_main(make_code, sys.modules["__main__"])
     finally:
+        if done is not None:
+            done(h)
         remember_plain(h, path, argv[1:])
         if REPORT_JSON:
             write_json_report(h, path)

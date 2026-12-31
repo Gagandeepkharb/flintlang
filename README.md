@@ -133,6 +133,7 @@ Run your own code:
 ```bash
 .venv/bin/flint run app.py                # compiles what it can, runs the rest in CPython
 FLINT_REPORT=1 .venv/bin/flint run app.py # shows which functions and loops ran natively, and why not
+.venv/bin/flint advise app.py             # runs it, then says how to rewrite the hot code that stayed in CPython
 .venv/bin/flint build app.py -o app       # a standalone binary, if the whole program fits
 .venv/bin/flint init                      # make Claude Code write Flint in this project
 ```
