@@ -13,6 +13,8 @@ same version. The rule behind most entries: every observable difference from CPy
   that compiles natively without changing the output (`--json` for agents, `-o FILE`). Recipes are
   one table keyed by fallback reason (`flintlang/advise.py`), with an example reason each that the
   tests check.
+- The Claude Code plugin's skill and session hook tell Claude to run `flint advise` after writing a
+  program that does real work, apply its fixes to the hot code, and check the output is unchanged.
 
 ## [0.2.0] - 2026-12-31
 

@@ -8,7 +8,9 @@ the code. Anything Flint can't compile exactly keeps running in CPython.
 ## What it adds
 
 - **A skill** that tells Claude to save Python to a file and run it with `flint run` instead of
-  `python3`, how to see what ran natively (`FLINT_REPORT=1`), and what to avoid.
+  `python3`, how to see what ran natively (`FLINT_REPORT=1`), and what to avoid. After writing a program
+  that does real work, Claude runs `flint advise`, rewrites the hot code it names so it compiles, and checks
+  that the output is unchanged.
 - **A session-start hook** that checks whether `flint` is on your PATH. If it is, Claude is told to use
   it. If not, Claude keeps using `python3` and mentions how to install Flint once.
 

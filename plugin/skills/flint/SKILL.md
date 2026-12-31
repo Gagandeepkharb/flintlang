@@ -15,10 +15,18 @@ There is no downside beyond a second or two of compiling on the first run (cache
   fast code; do not micro-optimise or reach for numpy just for speed.
 - Run it: `flint run app.py [args] < input` (same args, stdin and exit code as `python3`).
 - `FLINT_REPORT=1 flint run app.py` prints which functions and loops ran natively, and why the
-  others did not. If a hot function stays in Python, the reason usually names a fix.
+  others did not.
 - Library code (imported, not run as a script): `from flintlang import jit` and put `@jit` on the
   hot function.
 - `flint build app.py -o app` makes a standalone binary when the whole program fits the subset.
+
+## Make the hot code native
+After writing a program that does real work (loops over real data, or it will get bigger inputs):
+1. Run `flint advise app.py [args] < input`. It runs the program, then lists on stderr, slowest
+   first, each function or loop that stayed in CPython, with `why:` and a `fix:`.
+2. Apply each `fix:` to those spots only. Save the output first; after the rewrite it must be
+   byte-identical (stdout and any files written: `diff` them). If it is not, undo that fix.
+3. Rerun `flint advise`. Stop when it reports no hot code, or the fixes left say to leave it.
 
 ## Avoid
 - Running the program with `python3` once it exists; use `flint run`.
