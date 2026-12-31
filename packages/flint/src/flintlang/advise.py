@@ -47,6 +47,12 @@ RECIPES = [
      "Pass every argument at each call of this function, including the ones that have defaults: native "
      "calls do not fill in defaults.",
      "native, but a call fell back to python (wrong number of arguments)"),
+    ("container-to-python", r"passed to Python code is a copy",
+     "Make the library call that gets the list, set or dict (`rng.shuffle(xs)`, `writer.writerow(row)`, "
+     "`json.dumps(d)`, `obj.items = xs`) outside the hot function, in its caller or a loop-free helper, and "
+     "pass the hot function what it needs: the shuffled list, the rows to write, as arguments or return values.",
+     "a list[int] passed to Python code is a copy there, so a change on either side would be lost; this runs in "
+     "CPython"),
     ("kwargs", r"called with keyword arguments",
      "Call it with positional arguments at the hot call sites: `f(a, b)`, not `f(a, b=b)`.",
      "called with keyword arguments"),
