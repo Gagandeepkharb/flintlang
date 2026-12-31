@@ -26,28 +26,28 @@ The corpus cost $3.92 in model calls (58 Python programs; for `primes` and `coll
 ## Results
 
 <!-- scoreboard:start -->
-Measured 2026-12-31: Flint `547b95f`, Python 3.13.18, 57 programs (not measured: collatz (wrote cc, not Python); http (a server that runs until it is stopped: nothing to replay); primes (wrote cc, not Python)).
+Measured 2026-12-31: Flint `01216ed`, Python 3.13.18, 57 programs (not measured: collatz (wrote cc, not Python); http (a server that runs until it is stopped: nothing to replay); primes (wrote cc, not Python)).
 
 | | |
 |---|---|
 | whole program runs natively | **5/57 (9%)** |
 | compiles whole, but the run restarts in CPython | 1/57 (2%) |
 | hybrid (CPython plus native functions and loops) | 51/57 (89%) |
-| loop-bearing functions that run natively (a module body with loops counts as one) | **15/119 (13%)** |
+| loop-bearing functions that run natively (a module body with loops counts as one) | **13/119 (11%)** |
 | loops outlined from hybrid functions that run natively | 5/43 (12%) |
 | output identical to python3 | **57/57 (100%)** |
-| speedup over python3, median / geomean | **0.99x / 1.14x** |
+| speedup over python3, median / geomean | **1.00x / 1.14x** |
 | programs with non-ASCII text in their input | 15: 0 native, 0 restarted in CPython for it, 15 hybrid |
 
 Speedup is python3 time / `flint run` time with the compiled code already cached, over the recorded commands, on fixtures 10x the size the agent saw where the task's fixtures scale (the rest run as the agent ran them). Programs whose output differs are left out.
 
 | programs | count | median | geomean |
 |---|---:|---:|---:|
-| all | 56 | 0.99x | 1.14x |
-| compiles whole | 6 | 2.17x | 1.96x |
-| hybrid | 50 | 0.98x | 1.06x |
-| python3 takes 0.5 s or more | 15 | 1.03x | 1.55x |
-| python3 takes under 0.5 s (startup-bound) | 41 | 0.97x | 1.01x |
+| all | 56 | 1.00x | 1.14x |
+| compiles whole | 6 | 2.17x | 1.99x |
+| hybrid | 50 | 0.99x | 1.07x |
+| python3 takes 0.5 s or more | 14 | 1.03x | 1.53x |
+| python3 takes under 0.5 s (startup-bound) | 42 | 0.99x | 1.04x |
 
 ### What keeps programs from compiling whole
 
@@ -85,12 +85,13 @@ Each loop-bearing function of a hybrid program, by the reason it did not run nat
 | argument is a library object (argparse Namespace, Random, Path, ndarray, ...) | 5 | 8 | connect4: argument 3 is a Random |
 | nested functions / closures | 5 | 8 | blackjack: nested functions are not in Flint v0 |
 | builtin types as values (argparse `type=float`, ...) | 5 | 5 | backtest: name float is not defined |
-| native calls too quick to pay for the hybrid wrapper (timed, then run in Python) | 3 | 5 | connect4: a native call costs more than it saves (11.5 us native, 1.2 us in Python) |
+| native calls too quick to pay for the hybrid wrapper (timed, then run in Python) | 4 | 6 | connect4: a native call costs more than it saves (1.7 us native, 0.4 us in Python) |
 | mutates a list/dict it was given | 3 | 4 | connect4: drop() changes a container it was given |
 | open() keyword arguments (encoding=, newline=, errors=) | 3 | 3 | logs: open(errors=...) is not in Flint v0 |
 | class methods (hybrid mode compiles top-level functions only) | 2 | 7 | calc: a class method: hybrid mode compiles top-level functions only |
 | `*` unpacking in calls (`zip(*rows)`, `main(*sys.argv[1:])`) | 2 | 2 | connect4: *args unpacking is not in Flint v0 |
 | falls back at run time | 2 | 2 | forest: falls back at run time (wrong number of arguments) |
+| a list, set or dict handed to Python code (it would get a copy) | 1 | 1 | orbits: a list[list[float]] passed to Python code is a copy there, so a change on either |
 | argument is a Counter / defaultdict / deque | 1 | 1 | huffman: argument 1 is a Counter |
 | decorators (`functools.lru_cache`, ...) | 1 | 1 | tictactoe: value() is decorated |
 | functions passed as values | 1 | 1 | connect4: argument 1 is a function |
@@ -110,64 +111,178 @@ Each loop-bearing function of a hybrid program, by the reason it did not run nat
 
 | program | mode | first blocker | functions native | identical | python3 | flint | speedup |
 |---|---|---|---:|---|---:|---:|---:|
-| anagrams | native |  | 1/1 | yes | 0.51s (x10) | 0.24s | 2.12x |
-| backtest | hybrid | name float is not defined | 0/1 | yes | 0.03s (x10) | 0.03s | 0.96x |
-| bank | hybrid | a Python value meets a Flint float | 0/1 | yes | 0.11s | 0.10s | 1.01x |
-| blackjack | hybrid | nested functions are not in Flint v0 | 0/1 | yes | 1.25s | 1.26s | 1.00x |
-| calc | hybrid | this runs before class Parser is defined | 0/4 | yes | 19.06s (x10) | 18.62s | 1.02x |
-| cipher | hybrid | open(encoding=...) is not in Flint v0 | 1/2 | yes | 0.29s (x10) | 0.15s | 1.88x |
-| coins | native |  | 1/1 | yes | 0.03s | 0.03s | 0.86x |
-| connect4 | hybrid | *args unpacking is not in Flint v0 | 0/8 | yes | 1.10s | 1.12s | 0.98x |
-| contacts | hybrid | open(newline=...) is not in Flint v0 | 0/2 | yes | 0.03s (x10) | 0.03s | 1.00x |
-| csv | hybrid | name __file__ is not defined | 0/1 | yes | 0.11s (x10) | 0.12s | 0.96x |
-| customers | hybrid | name __file__ is not defined | 0/1 | yes | 0.30s (x10) | 0.33s | 0.92x |
+| anagrams | native |  | 1/1 | yes | 0.45s (x10) | 0.23s | 1.94x |
+| backtest | hybrid | name float is not defined | 0/1 | yes | 0.03s (x10) | 0.03s | 0.99x |
+| bank | hybrid | a Python value meets a Flint float | 0/1 | yes | 0.10s | 0.10s | 1.01x |
+| blackjack | hybrid | nested functions are not in Flint v0 | 0/1 | yes | 1.24s | 1.25s | 1.00x |
+| calc | hybrid | this runs before class Parser is defined | 0/4 | yes | 18.42s (x10) | 16.94s | 1.09x |
+| cipher | hybrid | open(encoding=...) is not in Flint v0 | 1/2 | yes | 0.27s (x10) | 0.15s | 1.87x |
+| coins | native |  | 1/1 | yes | 0.02s | 0.03s | 0.84x |
+| connect4 | hybrid | *args unpacking is not in Flint v0 | 0/8 | yes | 1.08s | 1.08s | 1.00x |
+| contacts | hybrid | open(newline=...) is not in Flint v0 | 0/2 | yes | 0.03s (x10) | 0.03s | 0.83x |
+| csv | hybrid | name __file__ is not defined | 0/1 | yes | 0.11s (x10) | 0.12s | 0.94x |
+| customers | hybrid | name __file__ is not defined | 0/1 | yes | 0.30s (x10) | 0.30s | 1.00x |
 | deps | hybrid | type mismatch: int vs str | 0/2 | yes | 0.01s | 0.02s | 0.89x |
-| dice | hybrid | sorted() of a Python value is not in Flint v0 | 0/1 | yes | 0.02s | 0.03s | 0.92x |
-| du | hybrid | name __doc__ is not defined | 1/4 | yes | 0.08s (x10) | 0.08s | 1.00x |
-| epidemic | hybrid | imports numpy | 0/1 | yes | 0.31s | 0.30s | 1.00x |
-| events | hybrid | a Python value meets a Flint str | 0/1 | yes | 0.26s (x10) | 0.25s | 1.06x |
-| expenses | hybrid | name __file__ is not defined | 0/2 | yes | 0.13s | 0.14s | 0.91x |
-| flights | hybrid | name __file__ is not defined | 0/2 | yes | 0.04s (x10) | 0.04s | 0.98x |
-| forest | hybrid | *args unpacking is not in Flint v0 | 0/1 | yes | 0.01s | 0.02s | 0.72x |
-| friends | hybrid | open(encoding=...) is not in Flint v0 | 0/1 | yes | 0.02s (x10) | 0.02s | 0.91x |
-| grades | hybrid | a Python value meets a Flint str | 0/2 | yes | 0.04s (x10) | 0.05s | 0.94x |
-| huffman | hybrid | bytes.join needs bytes | 0/4 | yes | 3.70s (x10) | 3.78s | 0.98x |
-| invoices | hybrid | lambda is only allowed as key= or as the function given to map() | 0/1 | yes | 1.04s (x10) | 1.04s | 1.00x |
-| islands | native |  | 2/2 | yes | 0.04s | 0.02s | 2.21x |
-| jsonparse | hybrid | class inheritance is not in Flint v0 | 0/6 | yes | 0.39s (x10) | 0.39s | 1.00x |
-| ladder | hybrid | type mismatch: none vs str | 0/1 | yes | 0.03s | 0.03s | 0.95x |
-| latency | hybrid | name int is not defined | 0/1 | yes | 1.03s (x10) | 1.09s | 0.94x |
-| lcs | hybrid | cannot unpack a py | 2/3 | yes | 18.54s | 1.28s | 14.53x |
-| library | hybrid | a Python value meets a Flint str | 0/1 | yes | 0.45s (x10) | 0.47s | 0.95x |
-| life | hybrid | *args unpacking is not in Flint v0 | 0/1 | yes | 0.11s | 0.06s | 1.83x |
-| links | hybrid | sorted() of a Python value is not in Flint v0 | 0/1 | yes | 0.02s | 0.02s | 1.06x |
-| logs | hybrid | open(errors=...) is not in Flint v0 | 0/2 | yes | 0.38s (x10) | 0.40s | 0.95x |
-| matmul | hybrid | *args unpacking is not in Flint v0 | 1/3 | yes | 0.47s | 0.50s | 0.93x |
-| maze | hybrid | lambda is only allowed as key= or as the function given to map() | 0/1 | yes | 0.02s | 0.02s | 0.86x |
-| median | native |  | 1/1 | yes | 0.76s (x10) | 0.18s | 4.13x |
-| meetings | hybrid | open(encoding=...) is not in Flint v0 | 0/1 | yes | 0.03s | 0.02s | 1.66x |
-| monty | hybrid | next() of a list[int] is not in Flint v0 | 0/2 | yes | 0.77s | 0.74s | 1.03x |
-| orbits | hybrid | *args unpacking is not in Flint v0 | 1/2 | yes | 1.65s | 1.60s | 1.03x |
-| payroll | hybrid | open(encoding=...) is not in Flint v0 | 0/1 | yes | 0.47s (x10) | 0.48s | 0.99x |
-| photos | hybrid | name __doc__ is not defined | 0/4 | yes | 0.02s | 0.02s | 0.89x |
-| poker | hybrid | name os is not defined | 0/3 | yes | 0.71s (x10) | 0.68s | 1.05x |
+| dice | hybrid | sorted() of a Python value is not in Flint v0 | 0/1 | yes | 0.03s | 0.03s | 1.00x |
+| du | hybrid | name __doc__ is not defined | 0/4 | yes | 0.07s (x10) | 0.08s | 0.88x |
+| epidemic | hybrid | imports numpy | 0/1 | yes | 0.30s | 0.31s | 0.96x |
+| events | hybrid | a Python value meets a Flint str | 0/1 | yes | 0.25s (x10) | 0.25s | 1.01x |
+| expenses | hybrid | name __file__ is not defined | 0/2 | yes | 0.12s | 0.13s | 0.99x |
+| flights | hybrid | name __file__ is not defined | 0/2 | yes | 0.04s (x10) | 0.04s | 1.00x |
+| forest | hybrid | *args unpacking is not in Flint v0 | 0/1 | yes | 0.01s | 0.02s | 0.90x |
+| friends | hybrid | open(encoding=...) is not in Flint v0 | 0/1 | yes | 0.02s (x10) | 0.02s | 0.96x |
+| grades | hybrid | a Python value meets a Flint str | 0/2 | yes | 0.04s (x10) | 0.04s | 0.95x |
+| huffman | hybrid | bytes.join needs bytes | 0/4 | yes | 3.73s (x10) | 3.77s | 0.99x |
+| invoices | hybrid | lambda is only allowed as key= or as the function given to map() | 0/1 | yes | 1.10s (x10) | 1.05s | 1.05x |
+| islands | native |  | 2/2 | yes | 0.04s | 0.02s | 2.39x |
+| jsonparse | hybrid | class inheritance is not in Flint v0 | 0/6 | yes | 0.39s (x10) | 0.39s | 0.99x |
+| ladder | hybrid | type mismatch: none vs str | 0/1 | yes | 0.03s | 0.03s | 0.97x |
+| latency | hybrid | name int is not defined | 0/1 | yes | 1.06s (x10) | 1.04s | 1.01x |
+| lcs | hybrid | cannot unpack a py | 2/3 | yes | 18.55s | 1.27s | 14.59x |
+| library | hybrid | a Python value meets a Flint str | 0/1 | yes | 0.46s (x10) | 0.46s | 1.02x |
+| life | hybrid | *args unpacking is not in Flint v0 | 0/1 | yes | 0.11s | 0.06s | 1.94x |
+| links | hybrid | sorted() of a Python value is not in Flint v0 | 0/1 | yes | 0.02s | 0.02s | 0.92x |
+| logs | hybrid | open(errors=...) is not in Flint v0 | 0/2 | yes | 0.40s (x10) | 0.37s | 1.10x |
+| matmul | hybrid | *args unpacking is not in Flint v0 | 1/3 | yes | 0.46s | 0.47s | 0.99x |
+| maze | hybrid | lambda is only allowed as key= or as the function given to map() | 0/1 | yes | 0.01s | 0.02s | 0.89x |
+| median | native |  | 1/1 | yes | 0.72s (x10) | 0.18s | 3.96x |
+| meetings | hybrid | open(encoding=...) is not in Flint v0 | 0/1 | yes | 0.02s | 0.02s | 0.97x |
+| monty | hybrid | next() of a list[int] is not in Flint v0 | 0/2 | yes | 0.76s | 0.73s | 1.05x |
+| orbits | hybrid | *args unpacking is not in Flint v0 | 0/2 | yes | 1.63s | 1.59s | 1.02x |
+| payroll | hybrid | open(encoding=...) is not in Flint v0 | 0/1 | yes | 0.46s (x10) | 0.46s | 1.00x |
+| photos | hybrid | name __doc__ is not defined | 0/4 | yes | 0.02s | 0.02s | 0.90x |
+| poker | hybrid | name os is not defined | 0/3 | yes | 0.69s (x10) | 0.69s | 1.00x |
 | queens | hybrid | nested functions are not in Flint v0 | 0/3 | yes | 0.17s | 0.17s | 1.00x |
-| ratelimit | hybrid | name float is not defined | 0/1 | yes | 0.34s (x10) | 0.34s | 0.98x |
-| reconcile | hybrid | map() takes int, float, str, a lambda or a top-level def | 1/3 | yes | 0.03s (x10) | 0.03s | 0.96x |
-| reviews | hybrid | defaultdict factory must be int, float, str, list or set | 0/1 | yes | 0.29s (x10) | 0.29s | 1.01x |
-| roman | hybrid | name __file__ is not defined | 0/2 | yes | 0.70s (x10) | 0.73s | 0.95x |
-| slugs | hybrid | open(encoding=...) is not in Flint v0 | 0/2 | yes | 0.22s (x10) | 0.23s | 0.95x |
-| sorts | hybrid | name __file__ is not defined | 1/5 | yes | 12.55s (x10) | 10.21s | 1.23x |
-| spell | native |  | 2/2 | yes | 12.31s | 2.53s | 4.87x |
-| stairs | native, reran in CPython | restarts: an int outgrew 64 bits | 0/1 | yes | 0.01s | 0.02s | 0.70x |
-| sudoku | hybrid | type mismatch: none vs int | 0/3 | yes | 0.35s (x10) | 0.34s | 1.01x |
-| tictactoe | hybrid | the only decorator is @export (from js import export) | 0/4 | yes | 0.32s | 0.32s | 1.00x |
-| toc | hybrid | a Python value meets a Flint none | 0/2 | yes | 0.06s (x10) | 0.06s | 0.99x |
-| todo | hybrid | name __file__ is not defined | 0/2 | yes | 0.16s | 0.16s | 0.98x |
-| tour | hybrid | open(encoding=...) is not in Flint v0 | 0/5 | yes | 6.25s | 6.36s |  |
-| wc | hybrid | name __file__ is not defined | 0/1 | yes | 0.09s (x10) | 0.09s | 0.97x |
-| words | hybrid | name __doc__ is not defined | 0/1 | yes | 0.38s (x10) | 0.40s | 0.97x |
+| ratelimit | hybrid | name float is not defined | 0/1 | yes | 0.32s (x10) | 0.33s | 0.98x |
+| reconcile | hybrid | map() takes int, float, str, a lambda or a top-level def | 1/3 | yes | 0.03s (x10) | 0.03s | 0.98x |
+| reviews | hybrid | defaultdict factory must be int, float, str, list or set | 0/1 | yes | 0.29s (x10) | 0.30s | 0.97x |
+| roman | hybrid | name __file__ is not defined | 0/2 | yes | 0.68s (x10) | 0.70s | 0.97x |
+| slugs | hybrid | open(encoding=...) is not in Flint v0 | 0/2 | yes | 0.22s (x10) | 0.21s | 1.03x |
+| sorts | hybrid | name __file__ is not defined | 1/5 | yes | 12.80s (x10) | 10.40s | 1.23x |
+| spell | native |  | 2/2 | yes | 12.35s | 2.57s | 4.81x |
+| stairs | native, reran in CPython | restarts: an int outgrew 64 bits | 0/1 | yes | 0.01s | 0.02s | 0.85x |
+| sudoku | hybrid | type mismatch: none vs int | 0/3 | yes | 0.34s (x10) | 0.34s | 0.99x |
+| tictactoe | hybrid | the only decorator is @export (from js import export) | 0/4 | yes | 0.32s | 0.32s | 0.99x |
+| toc | hybrid | a Python value meets a Flint none | 0/2 | yes | 0.06s (x10) | 0.06s | 0.98x |
+| todo | hybrid | name __file__ is not defined | 0/2 | yes | 0.17s | 0.17s | 0.99x |
+| tour | hybrid | open(encoding=...) is not in Flint v0 | 0/5 | yes | 6.25s | 6.21s |  |
+| wc | hybrid | name __file__ is not defined | 0/1 | yes | 0.10s (x10) | 0.10s | 1.07x |
+| words | hybrid | name __doc__ is not defined | 0/1 | yes | 0.40s (x10) | 0.40s | 1.00x |
 <!-- scoreboard:end -->
+
+## The agent loop: `flint advise`, then one revision
+
+"Zero code changes" is a human constraint; an agent can rewrite its own code for free. So the other way to
+raise these numbers is to tell the agent what to change. `flint advise` runs a program and lists, slowest first,
+each function or loop that stayed in CPython, with Flint's reason and a rewrite recipe that keeps the output
+identical. Here every corpus program went through that loop once: `corpus.py revise` ran `flint advise` on the
+program's own fixtures and gave the report to `claude -p` (Sonnet) with the program, asking it to apply the
+fixes without changing what the program prints or writes (programs with no hot code in CPython were left as
+they are). `corpus.py measure --variant revised` then measured each `revised.py` like the original, and checked
+its output, under python3 and under `flint run`, against the original program's under python3 on the agent's
+fixtures and the 10x ones. Any difference counts as a failure of the loop. The advice each program got is in
+`corpus/<task>/advice.txt`.
+
+<!-- revise:start -->
+Measured 2026-12-31: Flint `01216ed` (`deps` and `jsonparse` re-measured at `a02d056`, after #40), Python 3.13.18, 57 programs; revisions by `claude -p` (sonnet), $4.06 in model calls, plus 2 whose cost `claude -p` did not report (at most $0.30 each).
+
+| | before (as the agent wrote it) | after `flint advise` and one revision |
+|---|---|---|
+| programs given advice to act on | | 47/57 (the rest had no hot code in CPython) |
+| programs the agent changed | | 47/57 |
+| whole program runs natively | 5/57 (9%) | 12/57 (21%) |
+| loop-bearing functions that run natively | **13/119 (11%)** | **35/128 (27%)** |
+| output identical to the original program's (python3 and `flint run`, agent's and 10x fixtures) | 57/57 (100%) | **57/57 (100%)** |
+| speedup, `flint run` over python3 of the same program, median / geomean | 1.00x / 1.14x | 1.00x / 1.33x |
+| speedup, revised under `flint run` over the original under python3 | | **1.00x / 1.37x** |
+
+Speedups are over the 56 programs timed in both (output identical, no fixed-time budget). A revision whose output differs from the original's, under python3 or under `flint run`, is a failure of the loop and is left out of them.
+
+| program | advice (hot spots, by recipe) | changed | functions native | python3 | flint before | flint after | speedup before | after |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| anagrams | no hot code to rewrite | no | 1/1 -> 1/1 | 0.46s | 0.23s | 0.22s | 1.94x | 2.11x |
+| backtest | builtin-as-value | yes | 0/1 -> 1/2 | 0.03s | 0.03s | 0.03s | 0.99x | 0.88x |
+| bank | module-loop | yes | 0/1 -> 0/1 | 0.10s | 0.10s | 0.08s | 1.01x | 1.21x |
+| blackjack | nested-function | yes | 0/1 -> 0/1 | 1.25s | 1.25s | 1.25s | 1.00x | 1.00x |
+| calc | class-method, global-library, class-method | yes | 0/4 -> 1/5 | 18.32s | 16.94s | 18.38s | 1.09x | 1.00x |
+| cipher | global-container, open-kwargs | yes | 1/2 -> 2/2 | 0.28s | 0.15s | 0.09s | 1.87x | 3.29x |
+| coins | no hot code to rewrite | no | 1/1 -> 1/1 | 0.02s | 0.03s | 0.02s | 0.84x | 0.92x |
+| connect4 | quick-call, random-arg, mutates-arg, mutates-arg | yes | 0/8 -> 0/7 | 1.11s | 1.08s | 1.18s | 1.00x | 0.94x |
+| contacts | module-loop | yes | 0/2 -> 0/2 | 0.03s | 0.03s | 0.03s | 0.83x | 0.95x |
+| csv | library-values | yes | 0/1 -> 0/3 | 0.11s | 0.12s | 0.13s | 0.94x | 0.86x |
+| customers | module-loop | yes | 0/1 -> 0/1 | 0.30s | 0.30s | 0.28s | 1.00x | 1.07x |
+| deps | mixed-types | yes | 0/2 -> 2/2 | 0.01s | 0.02s | 0.02s | 0.89x | 0.74x |
+| dice | module-loop | yes | 0/1 -> 0/1 | 0.02s | 0.03s | 0.03s | 1.00x | 0.93x |
+| du | nested-function, builtin-as-value | yes | 0/4 -> 0/3 | 0.07s | 0.08s | 0.07s | 0.88x | 1.00x |
+| epidemic | module-loop | yes | 0/1 -> 0/1 | 0.30s | 0.31s | 0.30s | 0.96x | 0.98x |
+| events | library-values | yes | 0/1 -> 1/4 | 0.24s | 0.25s | 0.32s | 1.01x | 0.77x |
+| expenses | no hot code to rewrite | no | 0/2 -> 0/2 | 0.12s | 0.13s | 0.13s | 0.99x | 0.92x |
+| flights | module-loop | yes | 0/2 -> 1/3 | 0.04s | 0.04s | 0.05s | 1.00x | 0.86x |
+| forest | collection-arg, star-args | yes | 0/1 -> 1/1 | 0.01s | 0.02s | 0.02s | 0.90x | 0.74x |
+| friends | module-loop | yes | 0/1 -> 0/1 | 0.02s | 0.02s | 0.02s | 0.96x | 0.96x |
+| grades | library-values | yes | 0/2 -> 0/2 | 0.04s | 0.04s | 0.05s | 0.95x | 0.91x |
+| huffman | bytearray-arg, other | yes | 0/4 -> 0/4 | 3.57s | 3.77s | 4.11s | 0.99x | 0.87x |
+| invoices | module-loop | yes | 0/1 -> 0/1 | 0.99s | 1.05s | 0.52s | 1.05x | 1.91x |
+| islands | no hot code to rewrite | no | 2/2 -> 2/2 | 0.04s | 0.02s | 0.02s | 2.39x | 2.39x |
+| jsonparse | class-method, class-method, class-method, class-method | yes | 0/6 -> 1/6 | 0.37s | 0.39s | 0.81s | 0.99x | 0.46x |
+| ladder | module-loop, none | yes | 0/1 -> 1/1 | 0.04s | 0.03s | 0.04s | 0.97x | 0.96x |
+| latency | builtin-as-value, mutates-arg | yes | 0/1 -> 1/2 | 1.31s | 1.04s | 0.85s | 1.01x | 1.54x |
+| lcs | library-values | yes | 2/3 -> 3/3 | 18.71s | 1.27s | 1.27s | 14.59x | 14.72x |
+| library | module-loop | yes | 0/1 -> 0/1 | 0.46s | 0.46s | 0.43s | 1.02x | 1.07x |
+| life | star-args | yes | 0/1 -> 1/1 | 0.11s | 0.06s | 0.05s | 1.94x | 2.22x |
+| links | module-loop | yes | 0/1 -> 0/1 | 0.02s | 0.02s | 0.02s | 0.92x | 1.04x |
+| logs | open-kwargs | yes | 0/2 -> 0/2 | 0.39s | 0.37s | 0.38s | 1.10x | 1.03x |
+| matmul | star-args, star-args | yes | 1/3 -> 2/3 | 0.48s | 0.47s | 0.04s | 0.99x | 13.82x |
+| maze | lambda, lambda | yes | 0/1 -> 0/2 | 0.02s | 0.02s | 0.02s | 0.89x | 0.92x |
+| median | no hot code to rewrite | no | 1/1 -> 1/1 | 0.73s | 0.18s | 0.18s | 3.96x | 3.99x |
+| meetings | no hot code to rewrite | no | 0/1 -> 0/1 | 0.02s | 0.02s | 0.02s | 0.97x | 0.88x |
+| monty | random-arg, random-arg | yes | 0/2 -> 0/3 | 0.77s | 0.73s | 0.65s | 1.05x | 1.18x |
+| orbits | ndarray-arg | yes | 0/2 -> 1/2 | 1.62s | 1.59s | 0.09s | 1.02x | 17.31x |
+| payroll | module-loop | yes | 0/1 -> 0/1 | 0.47s | 0.46s | 0.46s | 1.00x | 1.03x |
+| photos | no hot code to rewrite | no | 0/4 -> 0/4 | 0.02s | 0.02s | 0.02s | 0.90x | 0.93x |
+| poker | global-container, global-container | yes | 0/3 -> 1/2 | 0.68s | 0.69s | 0.46s | 1.00x | 1.47x |
+| queens | nested-function, nested-function | yes | 0/3 -> 2/2 | 0.17s | 0.17s | 0.02s | 1.00x | 9.08x |
+| ratelimit | module-loop | yes | 0/1 -> 0/3 | 0.31s | 0.33s | 0.24s | 0.98x | 1.29x |
+| reconcile | module-loop, open-kwargs | yes | 1/3 -> 1/3 | 0.03s | 0.03s | 0.03s | 0.98x | 0.98x |
+| reviews | module-loop | yes | 0/1 -> 0/1 | 0.29s | 0.30s | 0.28s | 0.97x | 1.04x |
+| roman | global-library, path-arg | yes | 0/2 -> 0/3 | 0.69s | 0.70s | 0.70s | 0.97x | 0.99x |
+| slugs | global-container, empty-arg | yes | 0/2 -> 0/2 | 0.22s | 0.21s | 0.21s | 1.03x | 1.02x |
+| sorts | mutates-arg, nested-function, library-values, mutates-arg | yes | 1/5 -> 2/4 | 13.63s | 10.40s | 5.60s | 1.23x | 2.43x |
+| spell | no hot code to rewrite | no | 2/2 -> 2/2 | 12.49s | 2.57s | 2.54s | 4.81x | 4.92x |
+| stairs | no hot code to rewrite | no | 0/1 -> 0/1 | 0.01s | 0.02s | 0.01s | 0.85x | 0.88x |
+| sudoku | mutates-arg, none, none | yes | 0/3 -> 3/3 | 0.34s | 0.34s | 0.15s | 0.99x | 2.24x |
+| tictactoe | nested-function, global-container, decorator | yes | 0/4 -> 0/3 | 0.32s | 0.32s | 0.32s | 0.99x | 1.00x |
+| toc | global-library, empty-arg | yes | 0/2 -> 0/2 | 0.06s | 0.06s | 0.06s | 0.98x | 0.92x |
+| todo | no hot code to rewrite | no | 0/2 -> 0/2 | 0.15s | 0.17s | 0.16s | 0.99x | 0.94x |
+| tour | ndarray-arg, ndarray-arg | yes | 0/5 -> 0/5 | 6.21s | 6.21s | 6.93s |  |  |
+| wc | library-values | yes | 0/1 -> 0/2 | 0.09s | 0.10s | 0.09s | 1.07x | 0.98x |
+| words | collection-arg | yes | 0/1 -> 0/1 | 0.39s | 0.40s | 0.40s | 1.00x | 0.96x |
+<!-- revise:end -->
+
+**What the loop does.** One pass of advice and revision almost triples the loop-bearing functions that run
+natively (13/119 to 35/128; the revisions split some functions, so the count grows) and takes whole-program
+native from 5 to 12 programs. The geomean speedup over the original program under python3 goes from 1.14x to
+1.37x on the same 56 programs. The median stays at 1.00x because most of the corpus finishes in well under
+half a second, where startup is the whole cost and there is nothing hot to fix. Where there was hot code the
+gains are large: `orbits` 17x (a numpy array passed as plain lists), `matmul` 14x (`zip(*b)` indexed
+explicitly), `queens` 9x (nested functions lifted), `cipher` 3.3x, `sorts` 2.5x, `sudoku` 2.2x. Some revisions
+cost time: `jsonparse` 0.46x (its parser now makes thousands of small native calls, each converting the text
+argument), `events` 0.77x, `csv` 0.86x, `huffman` 0.87x.
+
+**Correctness.** All 57 revised programs print and write exactly what the originals did, under python3 and
+under `flint run`, on the agent's fixtures and the 10x ones. The first measurement had two failures, both Flint
+bugs that the revisions exposed rather than rewrites that changed behaviour. They were fixed in #40, and the
+two programs were re-measured with the same `revised.py` and no new model calls:
+
+- `deps` ([#38](https://github.com/okarin1511/flintlang/issues/38)): renaming a loop variable let the whole
+  program compile, and native code copied an iterator kept in a tuple on a stack where Python shares it, so the
+  DFS found two cycles instead of one.
+- `jsonparse` ([#39](https://github.com/okarin1511/flintlang/issues/39)): every native call re-converted the
+  582 KB non-ASCII text it was passed, which took 41 s against python3's 0.04 s, so the 10x run timed out. Now
+  it takes 0.11 s.
+
+The loop is also no better than the inputs it was run on: the agent was told the output must stay identical
+for any input, but the check here covers only the fixtures.
 
 ## What to attack first
 
@@ -234,4 +349,6 @@ functions in CPython. Once the blockers above are gone, it becomes the next one 
 make scoreboard                                  # re-measure the saved corpus: no model calls
 python3 adoption/corpus.py table                 # print the tables from scoreboard.json
 python3 adoption/corpus.py generate --tasks name # regenerate one program (model call, ~$0.07)
+python3 adoption/corpus.py revise                # the agent loop: advise, then one revision each (model calls)
+python3 adoption/corpus.py measure --variant revised --write   # measure revised.py against the originals
 ```

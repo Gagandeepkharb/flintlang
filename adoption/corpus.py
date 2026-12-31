@@ -341,7 +341,6 @@ def measure_one(name, py, flint, src, cache, timeout, scale, variant="original")
     revised = variant == "revised"
     # The revised program runs at another path, so no cache keyed by (path, mtime, size) mistakes one for the other.
     work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + (".revised" if revised else ""))
-    orig_work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name)
     meta = json.load(open(os.path.join(CORPUS, name, "meta.json")))
     base = {k: v for k, v in os.environ.items() if not k.startswith("FLINT_") and k != "PYTHONPATH"}
     base["FLINT_CACHE"] = cache
@@ -351,8 +350,9 @@ def measure_one(name, py, flint, src, cache, timeout, scale, variant="original")
     deterministic = same(p1, p2, False)
     tag = ".revised" if revised else ""
     if revised:  # the loop's correctness: the revised program prints what the original printed
-        o1 = replay(name, orig_work, [py], base, timeout)
-        o2 = replay(name, orig_work, [py], base, timeout)
+        # In the same directory: programs that print their own paths print the same ones (python3 caches nothing).
+        o1 = replay(name, work, [py], base, timeout)
+        o2 = replay(name, work, [py], base, timeout)
         deterministic = deterministic and same(o1, o2, False)
         row["changed"] = any(open(program_file(name, rel, variant), "rb").read() != open(program_file(name, rel), "rb").read()
                              for rel in meta["programs"])
@@ -402,7 +402,7 @@ def measure_one(name, py, flint, src, cache, timeout, scale, variant="original")
         b0 = replay(name, work, flint, {**fbase, "FLINT_REPORT_JSON": big}, timeout * 3, scale, variant)
         b2 = replay(name, work, flint, fbase, timeout * 3, scale, variant)
         if revised:
-            bo = replay(name, orig_work, [py], base, timeout * 3, scale)
+            bo = replay(name, work, [py], base, timeout * 3, scale)
             row["same_as_original_scaled"] = same(bo, b1, not deterministic)
             if not row["same_as_original_scaled"]:
                 row["diff_original_scaled"] = first_diff(bo, b1, not deterministic)
@@ -476,6 +476,7 @@ CATEGORIES = [
     ("internal compiler error", r"internal error|backend rejected|list index out of range|object has no attribute"),
     ("non-ASCII strings", r"non-ASCII"),
     ("ints past 64 bits", r"64 bits"),
+    ("a list, set or dict handed to Python code (it would get a copy)", r"passed to Python code is a copy"),
     ("open() keyword arguments (encoding=, newline=, errors=)", r"open\((encoding|newline|errors)="),
     ("`__file__` / `__doc__` module globals", r"name __(file|doc)__ is not defined"),
     ("import inside a block (e.g. under `if __name__`)", r"name (os|re|json|time|random|argparse|pathlib) is not defined"),
