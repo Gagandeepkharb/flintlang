@@ -11,6 +11,14 @@ gzipped), the program files the agent wrote, and the commands it ran them with (
 
 measure replays those commands in a fresh copy of the directory under python3 and under `flint run`, and
 compares stdout, exit status and the files each run leaves behind. See SCOREBOARD.md.
+
+    python3 adoption/corpus.py revise [--tasks a,b] [--budget 7.5]   # model calls: writes adoption/corpus/<task>/revised.py
+    python3 adoption/corpus.py measure --variant revised --write     # the revised programs, against the originals
+
+revise is the agent loop: `flint advise` runs each program on its fixtures, and `claude -p` (Sonnet) gets the
+program and the advice and rewrites the program in place, told to keep its output identical. measure
+--variant revised then measures revised.py as measure does the original, and also checks its output against
+the original program's under python3, on the same fixtures: any difference is a failure of the loop.
 """
 import argparse
 import ast
@@ -40,6 +48,8 @@ from harness import snapshot  # noqa: E402
 REPO = os.path.dirname(HERE)
 CORPUS = os.path.join(HERE, "corpus")
 BOARD = os.path.join(HERE, "scoreboard.json")
+BOARDS = {"original": BOARD, "revised": os.path.join(HERE, "scoreboard-revised.json")}
+REVISED = "revised.py"
 ALL = [(n, p, s) for n, p, s, _ in tasks.TASKS] + corpus_tasks.TASKS
 SUFFIX = " Keep the program in this folder so I can run it again later."
 GZIP_OVER = 64 * 1024
@@ -184,6 +194,13 @@ def task_dirs(sel):
     return [n for n in names if not sel or n in sel.split(",")]
 
 
+def program_file(name, rel, variant="original"):
+    """Where a corpus program's source is: as the agent wrote it, or as `revise` rewrote it."""
+    if variant == "revised" and os.path.exists(os.path.join(CORPUS, name, REVISED)):
+        return os.path.join(CORPUS, name, REVISED)
+    return os.path.join(CORPUS, name, rel)
+
+
 SETUPS = {n: s for n, _, s in ALL}
 _scale_lock = threading.Lock()
 
@@ -208,9 +225,9 @@ def scaled_fixtures(name, scale):
     return d
 
 
-def materialise(name, work, scale=1):
+def materialise(name, work, scale=1, variant="original"):
     """A fresh copy of the task directory at `work`: fixtures unzipped (or generated at `scale` times their
-    size), programs with their saved mtimes."""
+    size), programs (as written, or revised) with their saved mtimes."""
     shutil.rmtree(work, ignore_errors=True)
     src = os.path.join(CORPUS, name)
     meta = json.load(open(os.path.join(src, "meta.json")))
@@ -229,7 +246,7 @@ def materialise(name, work, scale=1):
                 shutil.copyfile(p, os.path.join(work, rel))
     for rel in meta["programs"]:
         os.makedirs(os.path.join(work, os.path.dirname(rel)), exist_ok=True)
-        shutil.copyfile(os.path.join(src, rel), os.path.join(work, rel))
+        shutil.copyfile(program_file(name, rel, variant), os.path.join(work, rel))
         os.utime(os.path.join(work, rel), ns=(0, 1_700_000_000 * 10**9))  # same path + mtime: flint's caches hit
     return meta
 
@@ -244,9 +261,9 @@ def outputs(work, before):
     return out
 
 
-def replay(name, work, interp, env, timeout, scale=1):
+def replay(name, work, interp, env, timeout, scale=1, variant="original"):
     """Run the recorded commands in order in a fresh copy. Returns (stdout of each, exit codes, files, seconds)."""
-    meta = materialise(name, work, scale)
+    meta = materialise(name, work, scale, variant)
     runs = json.load(open(os.path.join(CORPUS, name, "runs.json")))
     before = snapshot(work)
     outs, codes, total = [], [], 0.0
@@ -320,26 +337,40 @@ def static_loops(path):
     return out
 
 
-def measure_one(name, py, flint, src, cache, timeout, scale):
-    work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name)
+def measure_one(name, py, flint, src, cache, timeout, scale, variant="original"):
+    revised = variant == "revised"
+    # The revised program runs at another path, so no cache keyed by (path, mtime, size) mistakes one for the other.
+    work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + (".revised" if revised else ""))
+    orig_work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name)
     meta = json.load(open(os.path.join(CORPUS, name, "meta.json")))
     base = {k: v for k, v in os.environ.items() if not k.startswith("FLINT_") and k != "PYTHONPATH"}
     base["FLINT_CACHE"] = cache
     row = {"task": name, "programs": meta["programs"]}
-    p1 = replay(name, work, [py], base, timeout)
-    p2 = replay(name, work, [py], base, timeout)
+    p1 = replay(name, work, [py], base, timeout, variant=variant)
+    p2 = replay(name, work, [py], base, timeout, variant=variant)
     deterministic = same(p1, p2, False)
-    report = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + ".report.jsonl")
+    tag = ".revised" if revised else ""
+    if revised:  # the loop's correctness: the revised program prints what the original printed
+        o1 = replay(name, orig_work, [py], base, timeout)
+        o2 = replay(name, orig_work, [py], base, timeout)
+        deterministic = deterministic and same(o1, o2, False)
+        row["changed"] = any(open(program_file(name, rel, variant), "rb").read() != open(program_file(name, rel), "rb").read()
+                             for rel in meta["programs"])
+        row["same_as_original"] = same(o1, p1, not deterministic)
+        if not row["same_as_original"]:
+            row["diff_original"] = first_diff(o1, p1, not deterministic)
+        row["python_s_original"] = round(min(o1[3], o2[3]), 4)
+    report = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + tag + ".report.jsonl")
     if os.path.exists(report):
         os.remove(report)
     fbase = {**base, "PYTHONPATH": src, "FLINT_PYTHON": py}
     fenv = {**fbase, "FLINT_REPORT_JSON": report}
     t0 = time.perf_counter()
-    f1 = replay(name, work, flint, fenv, timeout * 3)  # cold: compiles
+    f1 = replay(name, work, flint, fenv, timeout * 3, variant=variant)  # cold: compiles
     cold = time.perf_counter() - t0
     reports = [json.loads(line) for line in open(report)] if os.path.exists(report) else []
-    f2 = replay(name, work, flint, fbase, timeout)  # warm: the compiled code is cached
-    f3 = replay(name, work, flint, fbase, timeout)  # best of two, as for python3
+    f2 = replay(name, work, flint, fbase, timeout, variant=variant)  # warm: the compiled code is cached
+    f3 = replay(name, work, flint, fbase, timeout, variant=variant)  # best of two, as for python3
     row["python_exit"] = p1[1]
     row["flint_exit"] = f1[1]
     row["deterministic"] = deterministic
@@ -361,15 +392,21 @@ def measure_one(name, py, flint, src, cache, timeout, scale):
         row["mode"] = "hybrid"
     row["rerun_why"] = sorted({r["rerun_why"] for r in reports if r.get("rerun_why")})
     row["hybrid_why"] = next((r["hybrid_why"] for r in reports if r.get("hybrid_why")), None)
-    row["static"] = [x for rel in meta["programs"] for x in static_loops(os.path.join(CORPUS, name, rel))]
+    row["static"] = [x for rel in meta["programs"] for x in static_loops(program_file(name, rel, variant))]
     if scale > 1 and scalable(name):
         # Time on inputs `scale` times bigger, so the work dominates rather than interpreter startup.
-        big = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + ".report-big.jsonl")
+        big = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + tag + ".report-big.jsonl")
         if os.path.exists(big):
             os.remove(big)
-        b1 = replay(name, work, [py], base, timeout * 3, scale)
-        b0 = replay(name, work, flint, {**fbase, "FLINT_REPORT_JSON": big}, timeout * 3, scale)
-        b2 = replay(name, work, flint, fbase, timeout * 3, scale)
+        b1 = replay(name, work, [py], base, timeout * 3, scale, variant)
+        b0 = replay(name, work, flint, {**fbase, "FLINT_REPORT_JSON": big}, timeout * 3, scale, variant)
+        b2 = replay(name, work, flint, fbase, timeout * 3, scale, variant)
+        if revised:
+            bo = replay(name, orig_work, [py], base, timeout * 3, scale)
+            row["same_as_original_scaled"] = same(bo, b1, not deterministic)
+            if not row["same_as_original_scaled"]:
+                row["diff_original_scaled"] = first_diff(bo, b1, not deterministic)
+            row["python_s_original_x1"], row["python_s_original"] = row["python_s_original"], round(bo[3], 4)
         row["scale"] = scale
         row["identical_scaled"] = same(b1, b0, not deterministic) and same(b1, b2, not deterministic)
         if not row["identical_scaled"]:
@@ -401,15 +438,16 @@ def first_diff(a, b, masked=False):
 
 def cmd_measure(a):
     names = task_dirs(a.tasks)
+    board_path = BOARDS[a.variant]
     src = os.path.abspath(a.src)
     py = a.python
     flint = [py, "-m", "flintlang", "run"]
     cache = a.cache or os.path.join(tempfile.gettempdir(), "flint-scoreboard", "cache")
     rows = {}
-    if a.tasks and os.path.exists(BOARD):
-        rows = {r["task"]: r for r in json.load(open(BOARD))["programs"]}
+    if a.tasks and os.path.exists(board_path):
+        rows = {r["task"]: r for r in json.load(open(board_path))["programs"]}
     with ThreadPoolExecutor(a.jobs) as ex:
-        for row in ex.map(lambda n: measure_one(n, py, flint, src, cache, a.timeout, a.scale), names):
+        for row in ex.map(lambda n: measure_one(n, py, flint, src, cache, a.timeout, a.scale, a.variant), names):
             rows[row["task"]] = row
             sp = row["python_s"] / row["flint_s"] if row["flint_s"] else 0
             print(f"{row['task']:12} {row['mode']:26} same={row['identical']!s:5} py {row['python_s']:7.2f}s "
@@ -419,10 +457,13 @@ def cmd_measure(a):
                                capture_output=True, text=True).stdout.strip()
     board = {"python": py_version, "flint_commit": flint_rev, "date": time.strftime("%Y-%m-%d"),
              "scale": a.scale, "programs": [rows[n] for n in sorted(rows)]}
-    with open(BOARD, "w") as f:
+    with open(board_path, "w") as f:
         f.write(scrub_report(json.dumps(board, indent=1)) + "\n")  # no local paths in the committed file
     a.write = a.write_board
-    cmd_table(a)
+    if a.variant == "revised":
+        cmd_revise_table(a)
+    else:
+        cmd_table(a)
 
 
 # ---------- the tables
@@ -484,12 +525,12 @@ def strip_where(msg):
     return re.sub(r"^(?:\S+\.py:\d+: |line \d+: )", "", msg or "")
 
 
-def program_info(name):
+def program_info(name, variant="original"):
     """Static facts about a corpus program: CPython-only imports, class names, non-ASCII fixtures."""
     meta = json.load(open(os.path.join(CORPUS, name, "meta.json")))
     mods, classes = set(), set()
     for rel in meta["programs"]:
-        tree = ast.parse(open(os.path.join(CORPUS, name, rel), encoding="utf-8").read())
+        tree = ast.parse(open(program_file(name, rel, variant), encoding="utf-8").read())
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
                 mods |= {a.name.split(".")[0] for a in n.names}
@@ -509,7 +550,8 @@ def program_info(name):
                     non_ascii = True
                 except UnicodeDecodeError:  # binary files (photos) are not text
                     pass
-    return {"libraries": sorted(mods - NATIVE_MODULES), "classes": classes, "non_ascii": non_ascii, "meta": meta}
+    return {"libraries": sorted(mods - NATIVE_MODULES), "classes": classes, "non_ascii": non_ascii, "meta": meta,
+            "variant": variant}
 
 
 def function_rows(r, info):
@@ -520,7 +562,7 @@ def function_rows(r, info):
         top = {e["function"] for rep in r["reports"] for e in rep.get("functions", []) if e["loop_line"] is None}
         n = len(top) + sum(1 for k, _, _ in r["static"] if k in ("method", "nested")) + \
             any(k == "module" for k, _, _ in r["static"])
-        tops = sum(1 for rel in info["meta"]["programs"] for s in ast.parse(open(os.path.join(CORPUS, r["task"], rel),
+        tops = sum(1 for rel in info["meta"]["programs"] for s in ast.parse(open(program_file(r["task"], rel, info["variant"]),
                    encoding="utf-8").read()).body if isinstance(s, ast.FunctionDef) and has_loop(s))
         return [{"native": True, "why": ""}] * max(n, tops + n, 1)
     best = {}
@@ -724,6 +766,224 @@ def cmd_table(a):
         sys.stdout.write(text)
 
 
+# ---------- revise: the agent loop (flint advise, then the agent rewrites the hot code)
+
+REVISE_PROMPT = """{prog} in this folder is a Python program. `flint advise` (Flint compiles Python to native code; \
+whatever it cannot compile runs in CPython) ran it as `{cmd}` and reported:
+
+{advice}
+Revise {prog} in place: apply these fixes to the hot code they name, so that it compiles natively. Its behaviour \
+must not change: stdout, exit status and every file it writes must stay byte-identical, for any input, not only \
+this one. Before you edit, run it with python3 as it is run here and save what it prints and writes:
+{runs}
+After editing, run the same commands again and compare. If a fix would change the output, leave that spot as it \
+was. Change nothing the advice does not ask for. You can rerun `flint advise ...` to check."""
+
+
+def shell_run(script, args, stdin):
+    return " ".join(["python3", shlex.quote(script)] + [shlex.quote(x) for x in args]) + (f" < {shlex.quote(stdin)}" if stdin else "")
+
+
+def advise_task(name, py, src, cache, timeout):
+    """`flint advise --json` on each recorded run, in a fresh copy: the report of the run with the most time in
+    CPython (None when no run gave one), and the command it ran."""
+    work = os.path.join(tempfile.gettempdir(), "flint-scoreboard", name + ".advise")
+    materialise(name, work)
+    runs = json.load(open(os.path.join(CORPUS, name, "runs.json")))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FLINT_") and k != "PYTHONPATH"}
+    env.update(FLINT_CACHE=cache, PYTHONPATH=src)
+    best = None
+    for i, (script, args, stdin) in enumerate(runs):
+        out = os.path.join(work, f".advice-{i}.json")
+        fin = open(os.path.join(work, stdin), "rb") if stdin and os.path.exists(os.path.join(work, stdin)) else subprocess.DEVNULL
+        try:
+            subprocess.run([py, "-m", "flintlang", "advise", "--json", "-o", out, script] + args, cwd=work, env=env,
+                           stdin=fin, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            pass
+        if fin is not subprocess.DEVNULL:
+            fin.close()
+        if os.path.exists(out):
+            r = json.load(open(out))
+            if best is None or r["python_s"] > best[0]["python_s"]:
+                best = (r, shell_run(script, args, stdin).replace("python3", "flint advise", 1))
+    shutil.rmtree(work, ignore_errors=True)
+    return best
+
+
+def actionable(report):
+    return bool(report and (report["items"] or report["whole"].get("recipe")))
+
+
+_spent = [0.0]
+_spent_lock = threading.Lock()
+
+
+def revise_one(name, a, py, src, cache):
+    dest = os.path.join(CORPUS, name)
+    meta = json.load(open(os.path.join(dest, "meta.json")))
+    record = os.path.join(dest, "revise.json")
+    if os.path.exists(record) and not a.force:
+        return None
+    rel = meta["programs"][0]
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    from flintlang import advise as flint_advise
+    best = advise_task(name, py, src, cache, a.timeout)
+    report = best[0] if best else None
+    text = flint_advise.text_report(report) if report else ""
+    out = {"task": name, "model": a.model, "advice": [x["reasons"][0]["key"] for x in (report or {}).get("items", [])],
+           "whole": (report or {}).get("whole", {}).get("key"), "cost": 0.0}
+    if not actionable(report):
+        out["skipped"] = "no hot code to rewrite" if report else "flint advise produced no report"
+        shutil.copyfile(os.path.join(dest, rel), os.path.join(dest, REVISED))
+    else:
+        with _spent_lock:
+            if _spent[0] >= a.budget:
+                return {**out, "skipped": "budget spent"}  # nothing written: revise again later
+        d = tempfile.mkdtemp(prefix=f"flintrevise-{name}-")
+        materialise(name, d)
+        runs = json.load(open(os.path.join(dest, "runs.json")))
+        prompt = REVISE_PROMPT.format(prog=rel, cmd=best[1], advice=text,
+                                      runs="\n".join(f"    {shell_run(*r)}" for r in runs))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "FLINT_")) and k != "AI_AGENT"}
+        env.update(PATH=os.path.dirname(py) + os.pathsep + env["PATH"], FLINT_CACHE=cache, PYTHONPATH=src)
+        cmd = ["claude", "-p", prompt, "--model", a.model, "--output-format", "json", "--setting-sources", "project",
+               "--permission-mode", "bypassPermissions", "--max-budget-usd", str(a.max_per_task)]
+        t0 = time.time()
+        try:
+            res = json.loads(subprocess.run(cmd, cwd=d, env=env, capture_output=True, text=True, timeout=1200).stdout or "{}")
+        except (subprocess.TimeoutExpired, json.JSONDecodeError):
+            res = {}
+        out.update(cost=round(res.get("total_cost_usd") or 0, 4), turns=res.get("num_turns"), wall=round(time.time() - t0, 1))
+        with _spent_lock:
+            _spent[0] += out["cost"]
+        with open(os.path.join(d, rel), encoding="utf-8", errors="replace") as f:
+            revised = scrub(f.read(), d)
+        with open(os.path.join(dest, REVISED), "w", encoding="utf-8") as f:
+            f.write(scrub_home(revised))
+        shutil.rmtree(d, ignore_errors=True)
+    with open(os.path.join(dest, "advice.txt"), "w") as f:
+        f.write(scrub_home(scrub_report(text)))
+    with open(record, "w") as f:
+        json.dump(out, f, indent=1)
+    return out
+
+
+def scrub_home(text):
+    """No local paths in committed files: the repo's become relative, the home directory ~."""
+    return text.replace(REPO + "/", "").replace(REPO, ".").replace(os.path.expanduser("~"), "~")
+
+
+def cmd_revise(a):
+    todo = task_dirs(a.tasks)
+    src, py = os.path.abspath(a.src), a.python
+    cache = os.path.join(tempfile.gettempdir(), "flint-scoreboard", "cache")
+    _spent[0] = sum(json.load(open(os.path.join(CORPUS, n, "revise.json"))).get("cost", 0)
+                    for n in todo if os.path.exists(os.path.join(CORPUS, n, "revise.json")) and not a.force)
+    with ThreadPoolExecutor(a.jobs) as ex:
+        for out in ex.map(lambda n: revise_one(n, a, py, src, cache), todo):
+            if out:
+                print(f"{out['task']:12} {out.get('skipped') or ', '.join(out['advice'] + ([out['whole']] if out['whole'] else []))}"
+                      f"  ${out['cost']:.3f}  total ${_spent[0]:.2f}", flush=True)
+
+
+def board_summary(variant, tasks=None):
+    """The headline numbers of one scoreboard file (of `tasks` only, if given)."""
+    board = json.load(open(BOARDS[variant]))
+    rows = [r for r in board["programs"] if tasks is None or r["task"] in tasks]
+    infos = {r["task"]: program_info(r["task"], variant) for r in rows}
+    funcs = {r["task"]: function_rows(r, infos[r["task"]]) for r in rows}
+    allf = [f for fs in funcs.values() for f in fs]
+    ok = [r for r in rows if r["identical"] and r.get("identical_scaled", True)
+          and r.get("same_as_original", True) and r.get("same_as_original_scaled", True)]
+    timed = [r for r in ok if r["flint_s"] > 0 and not infos[r["task"]]["meta"].get("timing")]
+    return {"board": board, "rows": {r["task"]: r for r in rows}, "funcs": funcs, "ok": {r["task"] for r in ok},
+            "fn_native": sum(f["native"] for f in allf), "fn_total": len(allf), "timed": {r["task"] for r in timed},
+            "native": sum(r["mode"] == "native" for r in rows), "n": len(rows)}
+
+
+def why_wrong(r):
+    """Which comparison failed for a revised program: the revision itself, or Flint running it."""
+    for k, label in (("diff_original", "the revision changed python3's output"),
+                     ("diff_original_scaled", "the revision changed python3's output on the 10x fixtures"),
+                     ("diff", "`flint run` differs from python3 on the revised program"),
+                     ("diff_scaled", "`flint run` differs from python3 on the revised program, 10x fixtures")):
+        if r.get(k):
+            return f"{label}: {r[k]}"
+    return "?"
+
+
+def cmd_revise_table(a):
+    after = board_summary("revised")
+    before = board_summary("original", set(after["rows"]))
+    recs = {n: json.load(open(os.path.join(CORPUS, n, "revise.json"))) for n in after["rows"]
+            if os.path.exists(os.path.join(CORPUS, n, "revise.json"))}
+    n = after["n"]
+    changed = [t for t, r in after["rows"].items() if r.get("changed")]
+    wrong = sorted(t for t in after["rows"] if t not in after["ok"])
+    pct = lambda k, m: f"{k}/{m} ({100 * k / m:.0f}%)" if m else "0/0"  # noqa: E731
+
+    def speeds(tasks, rows, base="python_s"):
+        sp = [rows[t][base] / rows[t]["flint_s"] for t in tasks]
+        return f"{statistics.median(sp):.2f}x / {geomean(sp):.2f}x" if sp else "-"
+    # Over the same programs before and after: those timed in both, the revision's output identical.
+    both = sorted(before["timed"] & after["timed"])
+    cost = sum(r.get("cost", 0) for r in recs.values())
+    out = []
+    w = out.append
+    w(f"Measured {after['board']['date']}: Flint `{after['board']['flint_commit']}`, {after['board']['python']}, "
+      f"{n} programs; revisions by `claude -p` ({', '.join(sorted({r['model'] for r in recs.values()}))}), "
+      f"${cost:.2f} in model calls.")
+    w("")
+    w("| | before (as the agent wrote it) | after `flint advise` and one revision |")
+    w("|---|---|---|")
+    w(f"| programs given advice to act on | | {sum(not r.get('skipped') for r in recs.values())}/{n} "
+      f"(the rest had no hot code in CPython) |")
+    w(f"| programs the agent changed | | {len(changed)}/{n} |")
+    w(f"| whole program runs natively | {pct(before['native'], n)} | {pct(after['native'], n)} |")
+    w(f"| loop-bearing functions that run natively | **{pct(before['fn_native'], before['fn_total'])}** | "
+      f"**{pct(after['fn_native'], after['fn_total'])}** |")
+    w(f"| output identical to the original program's (python3 and `flint run`, agent's and 10x fixtures) | "
+      f"{pct(len(before['ok']), n)} | **{pct(n - len(wrong), n)}** |")
+    w(f"| speedup, `flint run` over python3 of the same program, median / geomean | {speeds(both, before['rows'])} | "
+      f"{speeds(both, after['rows'])} |")
+    w(f"| speedup, revised under `flint run` over the original under python3 | | "
+      f"**{speeds(both, after['rows'], 'python_s_original')}** |")
+    w("")
+    w(f"Speedups are over the {len(both)} programs timed in both (output identical, no fixed-time budget). A revision "
+      "whose output differs from the original's, under python3 or under `flint run`, is a failure of the loop and is "
+      "left out of them.")
+    if wrong:
+        w("")
+        w("Failures: " + "; ".join(f"{t} ({why_wrong(after['rows'][t])})" for t in wrong) + ".")
+    w("")
+    w("| program | advice (hot spots, by recipe) | changed | functions native | python3 | flint before | flint after | speedup before | after |")
+    w("|---|---|---|---:|---:|---:|---:|---:|---:|")
+    for t in sorted(after["rows"]):
+        b, r, rec = before["rows"].get(t), after["rows"][t], recs.get(t, {})
+        fb, fa = before["funcs"].get(t, []), after["funcs"][t]
+        adv = rec.get("skipped") or ", ".join(rec.get("advice", []) + ([rec["whole"]] if rec.get("whole") else []))
+        sp_b = f"{b['python_s'] / b['flint_s']:.2f}x" if t in before["timed"] else ""
+        sp_a = f"{r['python_s_original'] / r['flint_s']:.2f}x" if t in after["timed"] else ""
+        if t not in after["ok"]:
+            sp_a = "**differs**"
+        w(f"| {t} | {adv[:60]} | {'yes' if r.get('changed') else 'no'} | {sum(f['native'] for f in fb)}/{len(fb)} -> "
+          f"{sum(f['native'] for f in fa)}/{len(fa)} | {r['python_s_original']:.2f}s | {(b or {}).get('flint_s', 0):.2f}s | "
+          f"{r['flint_s']:.2f}s | {sp_b} | {sp_a} |")
+    text = "\n".join(out) + "\n"
+    if getattr(a, "write", False):
+        path = os.path.join(HERE, "SCOREBOARD.md")
+        doc = open(path).read()
+        start, end = "<!-- revise:start -->\n", "<!-- revise:end -->"
+        i, j = doc.index(start) + len(start), doc.index(end)
+        with open(path, "w") as f:
+            f.write(doc[:i] + text + doc[j:])
+        print(f"updated {path}")
+    else:
+        sys.stdout.write(text)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -741,7 +1001,22 @@ if __name__ == "__main__":
     m.add_argument("--timeout", type=int, default=300)
     m.add_argument("--scale", type=int, default=10, help="time programs on fixtures this many times bigger")
     m.add_argument("--write", dest="write_board", action="store_true", help="also rewrite the tables in SCOREBOARD.md")
+    m.add_argument("--variant", choices=sorted(BOARDS), default="original", help="the programs as written, or revised.py")
     t = sub.add_parser("table")
     t.add_argument("--write", action="store_true", help="rewrite the tables in SCOREBOARD.md")
+    t.add_argument("--variant", choices=sorted(BOARDS), default="original")
+    v = sub.add_parser("revise")
+    v.add_argument("--tasks", default="")
+    v.add_argument("--jobs", type=int, default=4)
+    v.add_argument("--model", default="sonnet")
+    v.add_argument("--budget", type=float, default=7.5, help="stop starting model calls once this much is spent (USD)")
+    v.add_argument("--max-per-task", type=float, default=0.3, help="--max-budget-usd for each claude -p call")
+    v.add_argument("--force", action="store_true", help="revise again tasks that already have revise.json")
+    v.add_argument("--timeout", type=int, default=300)
+    v.add_argument("--python", default=os.path.join(REPO, ".venv", "bin", "python"))
+    v.add_argument("--src", default=os.path.join(REPO, "packages", "flint", "src"))
     a = ap.parse_args()
-    {"generate": cmd_generate, "measure": cmd_measure, "table": cmd_table}[a.cmd](a)
+    if a.cmd == "table" and a.variant == "revised":
+        a.cmd = "revise-table"
+    {"generate": cmd_generate, "measure": cmd_measure, "table": cmd_table, "revise": cmd_revise,
+     "revise-table": cmd_revise_table}[a.cmd](a)
